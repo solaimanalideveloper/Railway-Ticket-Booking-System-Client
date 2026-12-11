@@ -11,6 +11,9 @@ Subordinate to docs/PROJECT.md. On conflict, PROJECT.md and SRS.md win.
 - **User** — name, email, password account data, role. Demo v0 uses a pre-loaded verified Passenger — **PROJECT §5.1**.
 - **Role** — exactly Passenger, Staff, or Admin — **PROJECT §2.1; SRS §2.1**.
 - **Trip** — train name/number, origin, destination, UTC departure/arrival, Asia/Dhaka display, single fare, `owner_staff_id`, state — **FR-TR-01/02/09**.
+- **Train** — train name/number on a Trip; no separate train, coach, or fleet entity is defined — **FR-TR-01/02**.
+- **Route** — origin and destination fields on a Trip; stations and intermediate stops are not defined — **FR-TR-01/05; PROJECT §5.3**.
+- **Schedule** — departure/arrival times and the Bangladesh search date — **FR-TR-01/05; C-21**.
 - **Seat** — seat number 1–100 for a Trip; no classes — **FR-TR-02**.
 - **SeatHold** — selected seats, Booking, `expires_at` — **FR-BK-04/06**.
 - **Booking** — Passenger, Trip, selected seats, passenger names, lead email, server-calculated total — **FR-BK-02/03**.
@@ -33,6 +36,8 @@ Subordinate to docs/PROJECT.md. On conflict, PROJECT.md and SRS.md win.
 - `Refund record` belongs to a `Booking`/payment exception and is Admin-created.
 - `Audit entry` records actions across aggregates.
 - `Trip` is the availability aggregate concept. `Booking` owns booking lifecycle and seat references.
+- A coach is not modeled: inventory is exactly 100 unclassified seats — **FR-TR-02**.
+- Journey segments and segment-based fares are not modeled: a Trip is a single origin-to-destination journey — **A4/A6; PROJECT §5.3**.
 - Canonical enum names and storage forms are `[UNRESOLVED]`.
 
 ## 3. State machines
@@ -163,6 +168,8 @@ A Booking can hold 1–100 seats. Each option must make the hold set all-or-noth
 - Hold expires during payment: abandonment releases at `expires_at`; PSP-confirmed failure releases immediately.
 - Webhook after expiry: record once, set `paid_after_expiry`, flag for Admin review, never double-allocate or auto-refund — **EX-01**.
 - Webhook at the instant hold expires: ordering/expiry precedence is `[UNRESOLVED]`; no rule is recorded.
+- Overlapping reservations share at least one `(Trip, seat)` pair. The atomic allocation must reject the entire second multi-seat hold with 409 rather than partially reserve it — **FR-BK-01/07, NFR-03/04**.
+- Disjoint reservations can proceed independently under per-seat storage; Trip-document storage contends on the whole Trip document — **C-15; Option A/B above**.
 
 ## 6. Edge cases
 
@@ -179,6 +186,13 @@ A Booking can hold 1–100 seats. Each option must make the hold set all-or-noth
 - Passenger re-selects seats while own hold is active — **new**; merge/reset/replace behavior `[UNRESOLVED]`.
 - Webhook arrives at the same instant hold expires — **new**; ordering and expiry precedence `[UNRESOLVED]`.
 - Admin manual Booking — **UD-22**; `[UNRESOLVED]`.
+
+## Ticket cancellation and refunds
+
+- Passenger cancellation and passenger-initiated refund are future features and have no Domain lifecycle in Demo v0 — **FR-BK-11, PROJECT §5.3**.
+- Admin trip cancellation affects confirmed Bookings: pending refund records use `operator_cancellation`, while pending-payment Bookings expire and release seats without refund records — **FR-AD-05, EX-05**.
+- Admin may manually record `system_failure` for `paid_after_expiry`; it does not trigger an automatic PSP refund — **FR-PY-09, FR-AD-07, C-05/C-06**.
+- No coaches/classes, waitlist, rescheduling, or passenger cancellation behavior is modeled — **PROJECT §5.3**.
 
 ## 7. Future, not modeled
 
