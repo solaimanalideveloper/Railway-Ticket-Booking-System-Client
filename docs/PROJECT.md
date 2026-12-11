@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Demo MVP — production launch blocked |
-| Version | 0.3 |
+| Status | Demo v0 target; Demo v1 and production launch blocked |
+| Version | 0.4 |
 | Last updated | 2026-12-11 |
 | Owner | Product |
 | Related | `AGENTS.md`, `docs/` |
@@ -12,6 +12,8 @@
 > RailwayX is an independent railway booking platform. It is **not** an official Bangladesh Railway system and does not assume official API access, official ticket issuance, or gate acceptance. The demo MVP uses internal demo inventory; production supply and ticket acceptance remain launch blockers.
 >
 > **Current delivery mode:** Demo only. No real payments. All demo tickets and confirmations must display **DEMO – NOT VALID FOR TRAVEL**. Production launch is blocked until a written ticket acceptance agreement exists with a supply partner.
+>
+> **Delivery sequence:** **Demo v0** is the 30-requirement first working slice in §5.1. **Demo v1** is the full demo MVP in §5.2 and §10. Demo v0 does not satisfy the Demo v1 release gate.
 >
 > **Assumption convention:** `[ASSUMPTION]` marks a new claim that is not yet verified. Approved decisions, existing repository facts, and already-approved scope are not tagged.
 
@@ -91,7 +93,8 @@ Targets are proposals and require approval.
 
 | Capability | Passenger | Staff | Admin |
 |---|---|---|---|
-| Register, log in, reset password | ✅ | ✅ | ✅ |
+| Register (self-service passenger only) | ✅ | — | — |
+| Log in / log out / reset password | ✅ | ✅ | ✅ |
 | Set preferred language | ✅ | ✅ | ✅ |
 | Verify phone by OTP | ✅ | ✅ | ✅ |
 | Search published trips | ✅ | ✅ | ✅ |
@@ -158,30 +161,30 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-BK-03 | The server calculates the total fare. Client-supplied prices are never trusted. | M |
 | FR-BK-04 | Selected seats are held temporarily while payment is pending. | M |
 | FR-BK-05 | A pending booking is created with a unique booking reference. | M |
-| FR-BK-06 | Seats are released when the hold expires or payment fails. | M |
+| FR-BK-06 | Seats are released immediately when the PSP confirms payment failure, and at hold expiry when payment is abandoned. Hold expiry is evaluated from `expires_at`; a sweeper is cleanup only, not release logic. | M |
 | FR-BK-07 | Concurrent requests for the same seat result in exactly one successful booking. | M |
 | FR-BK-08 | There is no per-person ticket limit. A single booking may include up to 100 seats. | M |
 | FR-BK-09 | Passengers must acknowledge that passenger-initiated sales are final before payment; operator-cancellation refunds follow FR-AD-05. | M |
 | FR-BK-10 | Passengers can view their own bookings and ticket status. | M |
 | FR-BK-11 | There is no passenger-initiated cancellation or refund flow in the MVP. | M |
-| FR-BK-12 | Booking states are: pending payment, confirmed, expired, payment failed, cancelled by admin. | M |
+| FR-BK-12 | Booking states are: pending payment, confirmed, expired, payment failed, cancelled by admin, and `paid_after_expiry` for late payment requiring Admin review. | M |
 
 ### 3.4 Payments
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-PY-01 | Payment is completed through one PSP using hosted checkout in the PSP sandbox for the demo MVP. | M |
-| FR-PY-02 | The PSP supports bKash, Nagad, and card payments in sandbox; no real money is collected; RailwayX does not handle raw card data. | M |
-| FR-PY-03 | Payment webhooks are signature-verified and processed idempotently. | M |
+| FR-PY-01 | Payment is completed through SSLCommerz hosted checkout in sandbox for Demo v0. | M |
+| FR-PY-02 | The SSLCommerz sandbox supports bKash, Nagad, and card payments [ASSUMPTION: A18]; no real money is collected; RailwayX does not handle raw card data. | M |
+| FR-PY-03 | Payment webhooks are signature-verified and processed idempotently; the idempotency key is the PSP transaction ID. | M |
 | FR-PY-04 | A successful payment confirms the booking and issues the ticket. | M |
-| FR-PY-05 | A failed or abandoned payment releases held seats after expiry. | M |
+| FR-PY-05 | A payment failure confirmed by the PSP releases held seats immediately; an abandoned payment releases held seats at hold expiry. | M |
 | FR-PY-06 | Payment amount, currency, and status are verified server-side. | M |
 | FR-PY-07 | A payment receipt is emailed after success. | M |
 | FR-PY-08 | Admin has a payment reconciliation view across bookings. | M |
-| FR-PY-09 | If payment succeeds after the hold expired, the system must not lose the payment; it flags the booking for admin resolution. | M |
+| FR-PY-09 | If payment succeeds after the hold expired, the system must not lose the payment; the booking enters `paid_after_expiry` and is flagged for Admin review. No automatic refund is issued. | M |
 | FR-PY-10 | Passenger-initiated refunds are not supported. Disputes and chargebacks are handled manually by Admin as documented exceptions. | M |
 | FR-PY-11 | Payments are implemented behind a `PaymentProvider` interface so the PSP can be swapped without changing booking logic. | M |
-| FR-PY-12 | The demo uses only the selected PSP's sandbox; no production merchant account or real money is used. | M |
+| FR-PY-12 | Demo v0 uses only the SSLCommerz sandbox; no production merchant account or real money is used. | M |
 
 ### 3.5 Localization
 
@@ -225,7 +228,7 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-AD-02 | Admin can view and manage all trips. | M |
 | FR-AD-03 | Admin can view all bookings, passengers, and payment statuses. | M |
 | FR-AD-04 | Admin can view basic reports: bookings, revenue, payment status, and trip utilization. | S |
-| FR-AD-05 | When Admin cancels a trip, every affected booking gets a pending refund record with reason code `operator_cancellation`; affected passengers are emailed. | M |
+| FR-AD-05 | When Admin cancels a trip, every confirmed affected booking gets a pending refund record with reason code `operator_cancellation`; affected passengers are emailed. Pending-payment bookings are expired and their seats released, with no refund record. | M |
 | FR-AD-06 | Admin can review audit logs for privileged actions. | S |
 | FR-AD-07 | Admin approves and records each operator-cancellation refund manually, with a full audit log. Staff cannot record refunds. | M |
 | FR-AD-08 | The default remedy is a full refund to the original payment method. Credit is used only when the passenger explicitly chooses it. | M |
@@ -248,7 +251,7 @@ Targets marked “proposed” require approval.
 |---|---|---|
 | NFR-01 | Performance | Search API p95 < 2 seconds; core API p95 < 500 ms under expected MVP load (proposed). |
 | NFR-02 | Availability | 99.5% monthly availability for passenger booking and payment flows (proposed). |
-| NFR-03 | Data integrity | No double-booked seats; seat holds and confirmations are transactional and enforced by database constraints. |
+| NFR-03 | Data integrity | No double-booked seats; seat holds and confirmations use a unique index plus atomic conditional updates (with multi-document transactions on a replica set where needed). |
 | NFR-04 | Concurrency | The system remains correct under parallel booking attempts for the same seat. |
 | NFR-05 | Security | Server-side authentication and authorization; input validation; secrets only in environment configuration; OWASP-aware implementation. |
 | NFR-06 | Payment security | Webhook signature verification, idempotency, server-side amount validation, and no raw card data storage. |
@@ -271,7 +274,20 @@ Targets marked “proposed” require approval.
 
 ## 5. MVP and Future Features
 
-### 5.1 MVP (must ship)
+### 5.1 Demo v0 — first working demo (30 requirements)
+
+Demo v0 is the thin vertical slice: demo inventory, sandbox payments, the DEMO watermark, no real money, and no production launch. It is the approved 30-item set and does **not** satisfy the Demo v1 release gate.
+
+- Accounts: `FR-AC-03`
+- Trips and search: `FR-TR-02`, `FR-TR-05`, `FR-TR-06`, `FR-TR-07`
+- Booking: `FR-BK-01`, `FR-BK-02`, `FR-BK-03`, `FR-BK-04`, `FR-BK-05`, `FR-BK-06`, `FR-BK-07`, `FR-BK-12`
+- Payments: `FR-PY-01`, `FR-PY-03`, `FR-PY-04`, `FR-PY-05`, `FR-PY-06`, `FR-PY-09`, `FR-PY-11`, `FR-PY-12`
+- Ticketing: `FR-TK-01`, `FR-TK-02`, `FR-TK-07`, `FR-TK-08`, `FR-TK-09`
+- Non-functional: `NFR-03`, `NFR-04`, `NFR-05`, `NFR-06`
+
+[ASSUMPTION] Demo v0 pre-loads a verified passenger and a published future trip. Registration, Staff/Admin operations, Bangla UI, OTP, rate limiting/CAPTCHA, email delivery, and multi-method payment coverage are Demo v1.
+
+### 5.2 Demo v1 (full demo MVP — must ship)
 
 - Passenger registration, email verification, login, password reset
 - Bangla and English passenger UI with language toggle
@@ -279,7 +295,7 @@ Targets marked “proposed” require approval.
 - Trip details with 100-seat availability
 - Seat selection and passenger details
 - Temporary seat hold with expiry
-- bKash, Nagad, and card payments through one PSP in sandbox only
+- bKash, Nagad, and card payments through SSLCommerz sandbox only
 - Booking confirmation, ticket code/QR, and email receipt, all marked **DEMO – NOT VALID FOR TRAVEL**
 - `PaymentProvider` and ticket/QR interfaces for future PSP and acceptance-model changes
 - Optional `upstream_ticket_ref` field in the data model
@@ -288,11 +304,11 @@ Targets marked “proposed” require approval.
 - Passenger booking history and ticket view
 - Staff trip creation, publishing, manifest view, and individual trip ownership
 - Admin user/staff management, all-trip oversight, all-booking/payment view, trip reassignment, basic reports, audit log
-- Admin operational cancellation with pending refund records and manual approval
+- Admin operational cancellation with pending refund records for confirmed bookings and manual approval
 - Responsive mobile-first UI
 - Operational monitoring and backups
 
-### 5.2 Future features
+### 5.3 Future features
 
 - Passenger-initiated cancellation and refunds
 - Rescheduling after an operational cancellation
@@ -362,7 +378,7 @@ Targets marked “proposed” require approval.
 **Acceptance criteria**
 - Submitting a valid booking creates a pending-payment booking and holds the selected seats for the approved hold duration.
 - Exactly one of two simultaneous requests for the same seat succeeds.
-- A failed or expired hold releases the seats for others.
+- An expired hold releases the seats for others.
 - A passenger can book up to all 100 seats on a trip; no per-person limit is enforced.
 - A booking reference is shown immediately.
 
@@ -374,7 +390,7 @@ Targets marked “proposed” require approval.
 - The passenger is redirected to the approved PSP hosted checkout in sandbox mode.
 - No real money is collected in the demo.
 - A valid success webhook confirms the booking and marks seats as booked.
-- A failed or abandoned payment leaves the booking unconfirmed and releases seats after expiry.
+- A failed or abandoned payment leaves the booking unconfirmed; a PSP-confirmed failure releases seats immediately, and abandonment releases them at hold expiry.
 - Duplicate success webhooks do not create duplicate confirmations or emails.
 - The payment amount and currency are verified server-side.
 - A payment that succeeds after hold expiry is flagged for admin resolution and is never silently lost.
@@ -452,7 +468,7 @@ Targets marked “proposed” require approval.
 **Acceptance criteria**
 - Admin can mark a published trip as cancelled.
 - The trip is removed from passenger search.
-- Every affected booking gets a pending refund record with reason code `operator_cancellation`.
+- Every confirmed affected booking gets a pending refund record with reason code `operator_cancellation`; pending-payment bookings are expired and released with no refund record.
 - Affected passengers are emailed with the cancellation, refund amount, and an expected timeline. [ASSUMPTION: the timeline is set by PSP and partner terms.]
 - The default remedy is a full refund to the original payment method; credit is used only if the passenger explicitly chooses it.
 - Admin approves and records each refund individually; Staff cannot.
@@ -466,7 +482,7 @@ Targets marked “proposed” require approval.
 
 **Acceptance criteria**
 - Parallel requests for the same seat produce exactly one successful booking.
-- Database constraints prevent duplicate active seat allocations.
+- A unique index plus atomic conditional updates prevent duplicate active seat allocations.
 - Losing requests receive a clear, safe error and can choose another seat.
 - No overbooking occurs under the tested concurrency scenario.
 
@@ -538,7 +554,7 @@ Targets marked “proposed” require approval.
 - 100-seat trip inventory with no classes
 - Seat selection and booking
 - Temporary seat holds
-- bKash, Nagad, and card payments through one PSP in sandbox only
+- bKash, Nagad, and card payments through SSLCommerz sandbox only
 - Demo tickets and confirmations marked **DEMO – NOT VALID FOR TRAVEL**
 - Optional `upstream_ticket_ref` field and swap-ready ticket/QR interface
 - `PaymentProvider` interface for PSP changes
@@ -591,7 +607,7 @@ Targets marked “proposed” require approval.
 | A8 | There is no per-person ticket limit; one booking may include up to 100 seats. |
 | A9 | Passenger-initiated sales are final; there is no passenger cancellation or refund flow. Operator cancellations receive a manual refund per UD-05. |
 | A10 | A 15-minute seat hold is the proposed default; the final duration is unresolved. |
-| A11 | One aggregator PSP supporting bKash, Nagad, and card will be selected from SSLCommerz, aamarPay, and ShurjoPay; the provider is not yet chosen (UD-30). One transactional email provider will also be selected. |
+| A11 | Demo v0 uses SSLCommerz sandbox behind the `PaymentProvider` interface. Production PSP selection and merchant eligibility remain unresolved (UD-30). One transactional email provider will also be selected. |
 | A12 | Staff accounts are created by Admin; there is no public Staff signup. |
 | A13 | Each trip has one owning Staff member; organization-level ownership is deferred (UD-07). |
 | A14 | A ticket is a RailwayX demo confirmation, not an official railway-issued ticket, and is not valid for travel. Every demo ticket displays **DEMO – NOT VALID FOR TRAVEL**. |
@@ -604,6 +620,8 @@ Targets marked “proposed” require approval.
 | A21 | [ASSUMPTION] Basic rate-limiting and CAPTCHA thresholds can be tuned without blocking legitimate low-bandwidth users. |
 | A22 | A written ticket acceptance agreement with a supply partner is required before production launch. |
 | A23 | The supply agreement must define whether the partner reimburses RailwayX for operator-cancelled trips. |
+| A24 | The database is MongoDB accessed only through Mongoose. Seat integrity uses a unique index plus atomic conditional updates; multi-document transactions require a replica set in local development and deployment. Hold expiry is checked against `expires_at` at read/write time; a sweeper is cleanup only and TTL-index deletion is never relied on for seat release. Money is stored as integer minor units (paisa), never floating point. |
+| A25 | Auth uses BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions (7-day lifetime [ASSUMPTION]) and CSRF protection on all state-changing requests. Password reset and password change revoke all existing sessions. Password hashing must use argon2id, scrypt or bcrypt; never plain or fast hashes. Web and API must share a parent domain or be proxied so cookies work. [ASSUMPTION: verify the BetterAuth MongoDB adapter, cookie sessions, and CSRF behavior against official docs before implementing.] |
 
 ---
 
@@ -616,8 +634,14 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 | ID | Decision | Impact | Needed by |
 |---|---|---|---|
 | UD-01/UD-02 | Written ticket acceptance agreement with a supply partner, including the lawful supply/fulfillment model. | Without it, RailwayX tickets cannot be valid for travel. | Before production launch |
-| UD-30 | Final PSP selection and production merchant eligibility (linked to UD-01/UD-02). | Sandbox is sufficient for the demo; production payments need an approved merchant account. | Before production payments |
+| UD-30 | Final PSP selection and production merchant eligibility (linked to UD-01/UD-02). Demo v0 uses SSLCommerz sandbox; production PSP and merchant eligibility remain unresolved. | Sandbox is sufficient for Demo v0; production payments need an approved merchant account. | Before production payments |
 | UD-32 | Does the supply partner reimburse RailwayX for operator-cancelled trips? (Linked to UD-01 and UD-04.) | Defines refund liability and financial exposure. | Before production launch |
+
+### Resolved in v0.4 (2026-12-11)
+
+| ID | Decision | Resolution | Date |
+|---|---|---|---|
+| UD-35 | Authentication approach (SRS-U-02) | **Server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions via BetterAuth, 7-day lifetime [ASSUMPTION].** CSRF protection applies to all state-changing requests. Password reset and password change revoke all existing sessions. Password hashing must use argon2id, scrypt or bcrypt; never plain or fast hashes. Web and API must share a parent domain or be proxied so cookies work. [ASSUMPTION: verify the BetterAuth MongoDB adapter, cookie sessions, and CSRF behavior against official docs before implementing.] | 2026-12-11 |
 
 ### Resolved in v0.3 (2026-12-11)
 
@@ -625,9 +649,9 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 |---|---|---|---|
 | UD-01 | Supply/fulfillment model | **Internal demo inventory only** for the MVP. No upstream fulfillment is assumed. The production model remains unresolved and is tied to the UD-01/UD-02 launch blocker. | 2026-12-11 |
 | UD-02 | Ticket acceptance | **Defer production launch; build as a demo only.** All demo tickets and confirmations visibly display **DEMO – NOT VALID FOR TRAVEL**. No real payments. The data model includes an optional `upstream_ticket_ref` for a future partner-issued PNR, and ticket/QR generation sits behind an interface. Production launch is blocked until a written ticket acceptance agreement exists with a supply partner. | 2026-12-11 |
-| UD-03 | PSP and merchant path | **PSP not selected; one aggregator PSP will be used.** The specific provider is not chosen. The demo uses the PSP sandbox only: no production merchant account and no real money. Payments sit behind a `PaymentProvider` interface. Webhooks must be signature-verified and idempotent, with server-side amount verification. Shortlist: SSLCommerz, aamarPay, ShurjoPay. Selection criteria: bKash + Nagad + card in one integration, free sandbox, fees, settlement time, and eligibility for third-party ticket resale. | 2026-12-11 |
+| UD-03 | PSP and merchant path | **Demo v0 uses SSLCommerz sandbox behind the `PaymentProvider` interface; production PSP and merchant eligibility remain unresolved (UD-30).** No production merchant account and no real money. Webhooks must be signature-verified and idempotent, with server-side amount verification. Production shortlist: SSLCommerz, aamarPay, ShurjoPay. Selection criteria: bKash + Nagad + card in one integration, free sandbox, fees, settlement time, and eligibility for third-party ticket resale. | 2026-12-11 |
 | UD-04 | Refunds, chargebacks, and disputes | **No passenger-initiated refunds; manual Admin exceptions.** Admin reviews disputes and chargebacks case-by-case as documented exceptions. No automated refund API is implemented in the MVP. | 2026-12-11 |
-| UD-05 | Operational cancellation remedy | **Full refund to the original payment method by default; credit only when the passenger explicitly chooses it.** Rescheduling is a future feature. When Admin cancels a trip, every affected booking gets a pending refund record with reason code `operator_cancellation` and the passenger is emailed. Admin approves and records each refund; Staff cannot. Every decision is fully audited. No automated refund API is used in the MVP, and the demo uses no real money. The email states the cancellation, refund amount, and expected timeline. [ASSUMPTION: the timeline is set by PSP and partner terms.] Operator-cancellation refund liability and partner reimbursement must be defined in the supply agreement. | 2026-12-11 |
+| UD-05 | Operational cancellation remedy | **Full refund to the original payment method by default; credit only when the passenger explicitly chooses it.** Rescheduling is a future feature. When Admin cancels a trip, every confirmed affected booking gets a pending refund record with reason code `operator_cancellation` and the passenger is emailed. Pending-payment bookings are expired and their seats released, with no refund record. Admin approves and records each refund; Staff cannot. Every decision is fully audited. No automated refund API is used in the MVP, and the demo uses no real money. The email states the cancellation, refund amount, and expected timeline. [ASSUMPTION: the timeline is set by PSP and partner terms.] Operator-cancellation refund liability and partner reimbursement must be defined in the supply agreement. | 2026-12-11 |
 | UD-07 | Staff ownership model | **Individual Staff ownership for the MVP.** Each trip has an `owner_staff_id`. Staff can view and edit only their own trips and the bookings on them; access is denied by default and enforced server-side. Ownership checks are centralized in one authorization policy so a future Organization entity changes only that layer. Admin can view all trips and reassign a trip to another Staff member. No Organization entity exists in the MVP. Regression tests must prove Staff A cannot read or modify Staff B's trips or bookings. Organization-level ownership is deferred. | 2026-12-11 |
 
 ### Resolved in v0.2
@@ -644,7 +668,7 @@ The following are deferred and do not block the MVP build:
 - **UD-10:** Final seat-hold duration.
 - **UD-11:** Are intermediate stops required later?
 - **UD-12:** Specific seat selection vs quantity-only booking.
-- **UD-13:** Auth, database, and email provider selection.
+- **UD-13:** Email provider selection.
 - **UD-14:** Deployment topology for the Next.js web app and Express API.
 - **UD-16:** Service fee, tax, or commission model.
 - **UD-17:** Expected traffic and peak-load targets.
@@ -663,6 +687,7 @@ The following are deferred and do not block the MVP build:
 - **UD-31:** Are Staff RailwayX employees or partner operator staff?
 - **UD-33:** Do operators need team accounts and shared trips? (Organization-level ownership follow-up.)
 - **UD-34:** Rescheduling after an operational cancellation.
+- **UD-36:** MongoDB hosting for development and demo: Atlas vs local replica set. Multi-document transactions require a replica set.
 
 ---
 
@@ -673,27 +698,41 @@ The following are deferred and do not block the MVP build:
 | No lawful or reliable supply model | Critical | Demo uses internal inventory; production is blocked by UD-01/UD-02 and requires a written agreement |
 | Tickets not accepted at stations | Critical | Demo tickets are marked **DEMO – NOT VALID FOR TRAVEL**; production is blocked until acceptance is agreed |
 | Demo tickets mistaken for valid travel tickets | High | Visible demo labeling on tickets, confirmations, and emails |
-| PSP not selected or merchant account rejected | High | Shortlist SSLCommerz, aamarPay, ShurjoPay; keep payments behind `PaymentProvider`; sandbox first |
-| Double-booked seats | Critical | Database transactions, constraints, and concurrency tests |
-| Lost or duplicated payment webhooks | High | Signature verification, idempotency, reconciliation view |
+| PSP production eligibility unresolved | High | Demo v0 uses SSLCommerz sandbox behind `PaymentProvider`; production still needs an approved merchant account (UD-30) |
+| Double-booked seats | Critical | Unique index, atomic conditional updates, replica-set transactions, and concurrency tests |
+| Lost or duplicated payment webhooks | High | Signature verification, PSP transaction ID as idempotency key, reconciliation view |
 | Email delivery failure | High | Authenticated domain, retries, in-app ticket |
 | No-refund disputes and chargebacks | High | Clear terms, legal review, manual admin process |
 | Refund liability after operator cancellation | High | Pending refund records, audited Admin approval, supply-agreement reimbursement terms (UD-32) |
 | Scalping due to no per-person limit | Medium | Basic rate limiting and CAPTCHA in MVP; hard caps and analytics later (UD-09) |
 | Staff access to another staff member's data | High | Server-side ownership checks and authorization tests |
-| Payment succeeds after hold expiry | High | Flag for admin resolution; never silently lose payment |
+| Payment succeeds after hold expiry | High | Enter `paid_after_expiry`, flag for Admin review, never auto-refund, never silently lose payment |
 
 ---
 
 ## 10. Release Criteria
 
-### Demo MVP
+### Demo v0
 
-The demo MVP is ready when:
+Demo v0 is ready when the 30 requirements in §5.1 pass their SRS acceptance criteria, specifically:
+
+- A pre-loaded passenger logs in with a server-side cookie session, searches a pre-loaded future trip, selects seats, holds them, and pays through SSLCommerz sandbox.
+- Login uses `httpOnly`, `Secure`, `SameSite=Lax` cookies with CSRF protection; password reset and password change revoke existing sessions.
+- A signed success webhook confirms the booking exactly once and issues one DEMO-watermarked ticket.
+- PSP-confirmed payment failure releases seats immediately; abandonment releases them at hold expiry.
+- Concurrent same-seat attempts produce exactly one allocation, backed by the unique index and atomic conditional updates.
+- A late success after expiry enters `paid_after_expiry` and is flagged for Admin review; no payment is lost.
+- No real money, no production credentials, and the `PaymentProvider` and ticket interfaces exist.
+
+[ASSUMPTION] Demo v0 excludes registration, Staff/Admin operations, Bangla UI, OTP, rate limiting/CAPTCHA, email delivery, and payment-method coverage beyond the single sandbox method used.
+
+### Demo v1
+
+The full demo MVP is ready when:
 
 - A passenger can register, verify email, search, book, pay in sandbox, and receive a ticket end-to-end.
 - Bangla and English UI works for the core passenger flow.
-- bKash, Nagad, and card paths are verified through the selected PSP sandbox; no real money is collected.
+- bKash, Nagad, and card paths are verified through the SSLCommerz sandbox; no real money is collected.
 - Every demo ticket, confirmation, and confirmation email displays **DEMO – NOT VALID FOR TRAVEL**.
 - Phone OTP verification works.
 - Basic rate limiting and CAPTCHA are active.
@@ -701,7 +740,7 @@ The demo MVP is ready when:
 - Payment webhook retries are idempotent and safely handled.
 - Staff can manage only their own trips and manifests, with ownership isolation tests.
 - Admin can view all bookings, payments, and users, reassign trips, and handle operational exceptions.
-- Admin trip cancellation creates pending refund records, emails affected passengers, and records manual approvals in the audit log.
+- Admin trip cancellation creates pending refund records for confirmed bookings, expires and releases pending-payment bookings, emails affected passengers, and records manual approvals in the audit log.
 - `PaymentProvider`, ticket/QR, and `upstream_ticket_ref` seams exist for future production changes.
 - Confirmation email and in-app ticket both work.
 - No secrets are committed; configuration is documented.
@@ -721,6 +760,6 @@ Production launch additionally requires:
 
 ## 11. Open Questions for Product Approval
 
-The original six pre-development decisions (UD-01, UD-02, UD-03, UD-04, UD-05, UD-07) were resolved on 2026-12-11 and are recorded in Section 8. The demo MVP can proceed on that basis.
+The original six pre-development decisions (UD-01, UD-02, UD-03, UD-04, UD-05, UD-07) were resolved on 2026-12-11 and are recorded in Section 8. Demo v0 can proceed on that basis; Demo v1 follows the full release criteria.
 
 Production launch still requires a written ticket acceptance agreement with a supply partner (UD-01/UD-02), final PSP selection and merchant eligibility (UD-30), and a decision on partner reimbursement for operator-cancelled trips (UD-32). Later decisions can be resolved during delivery.
