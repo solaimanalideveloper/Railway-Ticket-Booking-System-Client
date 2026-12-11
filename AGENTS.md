@@ -41,15 +41,23 @@ packages/
 docs/
 ```
 
-The `db/` layout is [ASSUMPTION]; no application code exists yet.
-
 - The Express API owns database access through Mongoose.
 - The web app never connects to MongoDB; it calls the REST API.
 - No cross-app imports except through `packages/shared`.
 - Keep route handlers thin; put domain logic in API services. Keep UI presentational.
 - Follow existing patterns. Deployment topology is unresolved.
 
-## 3. TypeScript and naming
+## 3. Demo v0 constraints
+
+- Sandbox payments only; no real money. A sandbox-only guard must block live credentials and live mode.
+- Every ticket, QR, and confirmation shows exactly "DEMO – NOT VALID FOR TRAVEL".
+- Payments, inventory, and ticket generation sit behind interfaces (`PaymentProvider` and equivalents).
+- BDT only. Display Asia/Dhaka (UTC+6); store UTC.
+- The payment idempotency key is the PSP transaction ID. A late success becomes `paid_after_expiry`, requires Admin review, and triggers no automatic refund.
+- Staff cannot create or amend bookings.
+- Email, OTP, and rate-limiting rules apply once those features exist; they are not Demo v0 scope.
+
+## 4. TypeScript and naming
 
 - Use TypeScript strict mode. Avoid `any`; if unavoidable, narrow it and document why.
 - Use explicit types at module and API boundaries.
@@ -60,17 +68,15 @@ The `db/` layout is [ASSUMPTION]; no application code exists yet.
 - REST routes: plural nouns, resource-oriented, no verbs. Tests `*.test.ts`; E2E in `e2e/`.
 - Branches: `feat/<desc>`, `fix/<desc>`, `chore/<desc>`, `docs/<desc>`.
 
-## 4. API development
+## 5. API development
 
 - Use REST with standard HTTP methods and status codes; follow the approved contract in `docs/`.
 - Validate request bodies, params, and query strings at the boundary. Reject unknown or invalid fields.
-- Authenticate and authorize before business logic. Never trust client-supplied prices, roles, ownership, or seat status.
+- Authenticate and authorize before business logic. Never trust client-supplied user IDs, prices, roles, ownership, or seat status.
 - Use one consistent response envelope and error shape. Document it.
-- Make booking and payment mutations idempotent. Verify payment webhook signatures.
 - Paginate collections with stable ordering. Use an explicit CORS allowlist and rate-limit sensitive endpoints.
-- Document every API change in the same pull request.
 
-## 5. Database and money
+## 6. Database and money
 
 - Mongoose is the only database access layer. Avoid raw MongoDB queries; never build queries by string concatenation or accept unsanitized operators or `$where`.
 - Seat integrity uses a unique index plus atomic conditional updates. Do not assume SQL-style constraints.
@@ -82,12 +88,11 @@ The `db/` layout is [ASSUMPTION]; no application code exists yet.
 - Review and document every index and schema change.
 - Seed and development data live in `apps/api/db/seed.ts`; never use production data.
 
-## 6. Authentication and errors
+## 7. Authentication and errors
 
 - Roles are `passenger`, `staff`, and `admin`. Do not add roles without approval.
 - Only endpoints explicitly defined as public may be unauthenticated. Authorize server-side and deny by default.
 - Staff access is scoped to owned resources. Admin routes require the admin role.
-- Never trust a client-provided user ID, role, or ownership claim.
 - Auth uses BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions (7-day lifetime [ASSUMPTION]) and CSRF protection on state-changing requests.
 - Password reset and password change revoke all sessions. Hashing must be argon2id, scrypt or bcrypt; web and API share a parent domain or are proxied so cookies work.
 - Never log credentials, tokens, OTPs, session values, full phone numbers, or payment payloads.
@@ -95,7 +100,7 @@ The `db/` layout is [ASSUMPTION]; no application code exists yet.
 - Validate and sanitize all external input at the boundary. Handle async errors centrally and map domain errors to status codes.
 - Return safe client messages with a correlation ID. No empty catch blocks and no silent failures.
 
-## 7. Testing
+## 8. Testing
 
 - Unit tests cover domain logic and pure utilities.
 - Integration tests cover API routes against a real MongoDB test database on a replica set.
@@ -105,7 +110,7 @@ The `db/` layout is [ASSUMPTION]; no application code exists yet.
 - Add a regression test for every bug fix.
 - Run the approved lint, type-check, and test commands before completing work. If scripts are missing, document the gap and ask; do not claim verification.
 
-## 8. Security and delivery
+## 9. Security and delivery
 
 - Secrets come from environment variables only. Commit `.env.example` placeholders; never `.env` files, credentials, keys, or local databases.
 - Apply security headers, HTTPS, and an explicit CORS allowlist.

@@ -48,8 +48,8 @@ See `docs/PROJECT.md` §5.3 for the complete future list. Each item below is exc
 
 - **Status codes** below are verification targets, not an approved API contract. Routes, response envelopes, and error codes are `[UNRESOLVED]`.
 - **Payment states** and **trip state names** use the PRD labels; canonical enum names are `[UNRESOLVED]`.
-- **Time**: all persisted timestamps are UTC and serialized as ISO-8601.
-- **Money**: BDT only, stored as integer minor units (paisa). No floating point.
+- **Time**: persisted timestamps are UTC and serialized as ISO-8601. Trip times and search dates use Asia/Dhaka (UTC+6); a search date is a Bangladesh calendar date.
+- **Money**: BDT only, stored as integer minor units (paisa). No floating point, no multi-currency.
 - **Proposed targets** from the PRD remain proposed until approved.
 - **Test type key**: U = unit, I = integration, E = end-to-end, C = concurrency, S = security/authorization, P = performance/load, A = accessibility, D = database/index, M = manual/UAT.
 
@@ -89,6 +89,7 @@ See `docs/PROJECT.md` §5.3 for the complete future list. Each item below is exc
 | Search published future trips | ✅ | ✅ | ✅ | Public |
 | View published trip details and availability | ✅ | ✅ | ✅ | Public |
 | Create a booking and pay | ✅ | ❌ | ❌ | Authenticated passenger |
+| Create or amend bookings manually | ❌ | ❌ | `[UNRESOLVED]` (UD-22) | No Staff manual booking creation/amendment |
 | View own bookings and tickets | ✅ | ❌ | ✅ (all) | Owner or Admin |
 | View bookings on owned trips | ❌ | ✅ (own trips) | ✅ (all) | `owner_staff_id` or Admin |
 | View all bookings | ❌ | ❌ | ✅ | Admin only |
@@ -131,9 +132,14 @@ Every cell is enforced server-side. Hidden UI and client-side checks are not con
 | C-15 | MongoDB is accessed only through Mongoose. Seat integrity is enforced by a unique index plus atomic conditional updates, not SQL-style constraints. Multi-document transactions require a replica set in local development and deployment. | Concurrency tests; deployment check confirms a replica set. |
 | C-16 | Hold expiry is evaluated against `expires_at` at read/write time. MongoDB TTL indexes are not relied on for seat release; any TTL or sweeper is cleanup only. | Expired hold is not bookable even before cleanup runs. |
 | C-17 | Money is stored as integer minor units (paisa); no floating point. | Schema/validation test rejects float money fields. |
-| C-18 | The payment idempotency key is the PSP transaction ID. A late successful payment enters `paid_after_expiry`, requires Admin review, and never triggers an automatic refund. | Duplicate webhook test; late-payment integration test asserts `paid_after_expiry` and no refund call. |
+| C-18 | The payment idempotency key is the PSP transaction ID. A late successful payment enters `paid_after_expiry`, requires Admin review, and never triggers an automatic refund. This is Demo v0 scope and is not deferred. | Duplicate webhook test; late-payment integration test asserts `paid_after_expiry` and no refund call. |
 | C-19 | Auth uses BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions (7-day lifetime [ASSUMPTION]) and CSRF protection on all state-changing requests. Web and API must share a parent domain or be proxied so cookies work. | Cookie-flag and CSRF assertions; session TTL test; deployment check confirms shared parent domain or proxy. |
 | C-20 | Password reset and password change revoke all existing sessions. Password hashing uses argon2id, scrypt or bcrypt; the auth library default is accepted only if it is one of these. Plain or fast hashes are rejected. | Session-invalidation test; password-hash inspection test. |
+| C-21 | Currency is BDT only; no multi-currency. Trip times and search dates use Asia/Dhaka (UTC+6); persisted timestamps are UTC. A search date is a Bangladesh calendar date. | Currency/timezone tests; search-date boundary test at Asia/Dhaka midnight. |
+| C-22 | Demo v0 has no email verification; the pre-loaded passenger is already verified. Demo v1 email verification is SRS-U-22. | Demo v0 fixture is verified; no verification email is sent. |
+| C-23 | Demo v0 has no support UI or support contact surface. Demo v1 support contact is SRS-U-23. | No support route or CTA in Demo v0. |
+| C-24 | Payment methods enabled on the SSLCommerz sandbox account are `[UNRESOLVED]` (UD-41); do not assume bKash, Nagad, and card are all enabled. | Pending user verification; test only enabled methods. |
+| C-25 | Staff cannot create or amend bookings manually. Admin manual booking remains `[UNRESOLVED]` (UD-22). | Staff attempts return 403; no Staff booking CRUD. |
 
 ---
 
@@ -146,7 +152,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | PRD ID | Testable acceptance criteria |
 |---|---|
 | FR-AC-01 | Valid unique email plus required fields → 201 and an unverified account. Duplicate email → 409 and no second account. Missing/invalid field or weak password → 422 with field-level errors. Password is stored only as a hash using argon2id, scrypt or bcrypt; the auth library default is accepted only if it is one of these, and plain or fast hashes are rejected. Password policy, auto-login, and exact copy `[UNRESOLVED]`. |
-| FR-AC-02 | Valid unexpired unused token → email marked verified (200). Expired, reused, or invalid token → 400 with a safe error and resend option. Verification email is sent once per request; delivery target is 5 minutes. Token TTL `[UNRESOLVED]`. |
+| FR-AC-02 | Valid unexpired unused token → email marked verified (200). Expired, reused, or invalid token → 400 with a safe error and resend option. Verification email is sent once per request; delivery target is 5 minutes. Token TTL `[UNRESOLVED]`. Demo v0 has no email verification; the pre-loaded passenger is verified (C-22). |
 | FR-AC-03 | Valid credentials → 200 and a server-side session in an `httpOnly`, `Secure`, `SameSite=Lax` cookie. Invalid credentials → 401 with a generic message that does not reveal whether the email exists. Logout invalidates the session; the next protected action → 401. Session lifetime is 7 days [ASSUMPTION]. State-changing requests require CSRF protection. Concurrent-session policy `[UNRESOLVED]`. |
 | FR-AC-04 | Reset request always returns 202, whether or not the email exists. Valid token plus new password → 200; old password no longer works and all existing sessions are revoked. Expired/reused token → 400. Remaining token TTL `[UNRESOLVED]`. |
 | FR-AC-05 | Authenticated update of name/phone → 200 and persisted. Invalid Bangladesh phone → 422. Phone change sets phone verification to false and requires OTP. Name/phone normalization `[UNRESOLVED]`. |
@@ -162,16 +168,16 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 
 | PRD ID | Testable acceptance criteria |
 |---|---|
-| FR-TR-01 | Staff creates a trip with all required fields → 201 and a persisted trip owned by the creator; initial state (draft vs published) `[UNRESOLVED]`. Departure at/after arrival → 422. Fare ≤ 0 or invalid money format → 422. Unknown fields → 422. Fare representation and timezone `[UNRESOLVED]`. |
+| FR-TR-01 | Staff creates a trip with train name/number, origin, destination, departure time, arrival time, and single fare → 201 and a persisted trip owned by the creator; initial state (draft vs published) `[UNRESOLVED]`. Times are stored in UTC and displayed in Asia/Dhaka. Departure at/after arrival → 422. Fare ≤ 0 or invalid money format → 422. Unknown fields → 422. Fare representation `[UNRESOLVED]`. |
 | FR-TR-02 | By the time a trip is published, it has exactly 100 seats numbered 1–100, with no duplicates and no seat class. Direct insert of seat 101 or a duplicate fails a unique index or schema validation. Seat-creation timing is `[UNRESOLVED]`. |
 | FR-TR-03 | A draft trip never appears in passenger search. Its owner can retrieve and edit it; another Staff member cannot (403/404). Draft survives reload. |
 | FR-TR-04 | Owner publishes a valid future trip → status published and appears in search. Unpublish → removed from search. Non-owner → 403. Past/invalid publish → 422. Effect on existing bookings and UD-08 policy `[UNRESOLVED]`. |
-| FR-TR-05 | Search by origin, destination, and date returns only published future trips. Empty result → 200 with an empty collection. Draft/past/cancelled never appear. Date boundaries, timezone, and stable ordering `[UNRESOLVED]`. |
+| FR-TR-05 | Search by origin, destination, and date returns only published future trips. Empty result → 200 with an empty collection. Draft/past/cancelled never appear. The search date is a Bangladesh calendar date (Asia/Dhaka). Stable ordering `[UNRESOLVED]`. |
 | FR-TR-06 | Each result contains train, route, departure, arrival, fare, and seats remaining. `seats_remaining = 100 − held − booked`. No passenger PII appears. Counts update after hold, expiry, and confirmation. |
 | FR-TR-07 | Published future trip detail returns availability and fare. Held/booked seats are unavailable. Draft/past/cancelled detail → 404 for a passenger. Availability consistency window `[UNRESOLVED]`. |
 | FR-TR-08 | `seats_remaining = 0` → explicit sold-out state and no waitlist action. A booking attempt for a sold-out trip → 409 with state-specific message semantics. |
 | FR-TR-09 | Staff trip list returns only trips with `owner_staff_id = actor`; Admin returns all. Direct access to another Staff member's trip → 403/404. Two-Staff isolation test is mandatory. |
-| FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search and detail. The definition of “past” and the timezone boundary are `[UNRESOLVED]`. |
+| FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search and detail. “Past” is evaluated in Asia/Dhaka; the exact cut-off is `[UNRESOLVED]`. |
 
 ### 4.3 Booking
 
@@ -195,7 +201,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | PRD ID | Testable acceptance criteria |
 |---|---|
 | FR-PY-01 | Payment initiation returns an SSLCommerz hosted sandbox checkout URL. RailwayX renders no card or wallet credential fields. Success, cancel, and timeout returns are handled without false confirmation. |
-| FR-PY-02 | SSLCommerz sandbox checkout offers bKash, Nagad, and card [ASSUMPTION: A18]. A sandbox success returns a payment method. No real money is collected. No PAN, CVV, wallet PIN, or equivalent is stored or logged. |
+| FR-PY-02 | Which payment methods the SSLCommerz sandbox account enables is `[UNRESOLVED]` (UD-41); do not assume bKash, Nagad, and card are all enabled. A sandbox success returns the actual payment method. No real money is collected. No PAN, CVV, wallet PIN, or equivalent is stored or logged. |
 | FR-PY-03 | Invalid signature → 401/400, no state change, and a logged alert. Duplicate event → one state transition, one ticket/receipt, and a 2xx response without reprocessing. Unknown booking reference → logged and alerted. The idempotency key is the PSP transaction ID. |
 | FR-PY-04 | Valid success webhook → booking confirmed, seats booked, exactly one ticket. Confirmation target is under 30 seconds after successful payment. Repeated success does not issue another ticket. |
 | FR-PY-05 | PSP-confirmed failure → booking not confirmed and seats released immediately. Abandoned payment → booking not confirmed; seats released at hold expiry. No ticket or receipt is sent. |
@@ -488,11 +494,15 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | SRS-U-14 | Browser support list, viewport matrix, and default locale | NFR-11, NFR-12, NFR-17, FR-LC-01 | Before QA |
 | SRS-U-15 | PII retention/deletion, audit retention, and privileged-action list | NFR-07, FR-AC-08, FR-AD-06 | Before launch |
 | SRS-U-16 | Partner reimbursement for operator-cancelled trips (UD-32) | FR-AD-05, FR-AD-08 | Before production launch |
-| SRS-U-17 | Whether unverified email or phone may book (UD-21, UD-24) | FR-AC-02, FR-AC-09, US-01, US-16 | Before booking work |
+| SRS-U-17 | Whether unverified phone may book (UD-24) | FR-AC-09, US-16 | Before booking work |
 | SRS-U-18 | Deployment topology and email provider (UD-13, UD-14) | NFR-02, NFR-08, NFR-15 | Before implementation |
 | SRS-U-19 | Production PSP selection and merchant eligibility (UD-30); Demo v0 uses SSLCommerz sandbox | FR-PY-01, FR-PY-11 | Before production payments |
 | SRS-U-20 | MongoDB hosting for development and demo: Atlas vs local replica set; transactions require a replica set (UD-36) | NFR-03, NFR-04, NFR-08 | Before implementation |
 | SRS-U-21 | Residual auth details: password policy/length, auto-login after registration, exact copy, and concurrent-session policy | FR-AC-01, FR-AC-03 | Before auth implementation |
+| SRS-U-22 | Email verification policy for Demo v1: required before booking, token TTL, and resend limits (UD-39) | FR-AC-02 | Before Demo v1 email verification |
+| SRS-U-23 | Support contact and support UI for Demo v1 (UD-40); no support UI in Demo v0 | None yet in Demo v0 | Before Demo v1 support work |
+| SRS-U-24 | Payment methods enabled on the SSLCommerz sandbox account (UD-41); pending user verification | FR-PY-01, FR-PY-02 | Before Demo v0 payment testing |
+| SRS-U-25 | Whether Admin can create or amend bookings manually (UD-22); Staff cannot | Role matrix, FR-BK-* | Before Admin booking work |
 
 ### Resolved on 2026-12-11
 

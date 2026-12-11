@@ -100,6 +100,7 @@ Targets are proposals and require approval.
 | Search published trips | ✅ | ✅ | ✅ |
 | View trip details and availability | ✅ | ✅ | ✅ |
 | Book and pay | ✅ | — | — |
+| Create or amend bookings manually | — | ❌ | `[UNRESOLVED]` (UD-22) |
 | View own bookings and tickets | ✅ | — | — |
 | View all bookings | — | Own trips only | ✅ |
 | Create/edit trips | — | Own trips | ✅ |
@@ -141,16 +142,16 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-TR-01 | Staff can create a trip with train name/number, origin, destination, departure time, arrival time, and single fare. | M |
+| FR-TR-01 | Staff can create a trip with train name/number, origin, destination, departure time, arrival time, and single fare. Times are displayed in Asia/Dhaka and stored in UTC. | M |
 | FR-TR-02 | Each trip has exactly 100 seats, numbered 1–100. No seat classes. | M |
 | FR-TR-03 | Staff can save a trip as draft. | M |
 | FR-TR-04 | Staff can publish and unpublish their own trips. | M |
-| FR-TR-05 | Passengers can search published, future trips by origin, destination, and date. | M |
+| FR-TR-05 | Passengers can search published, future trips by origin, destination, and date. The search date is a Bangladesh calendar date (Asia/Dhaka). | M |
 | FR-TR-06 | Search results show train, route, times, fare, and seats remaining. | M |
 | FR-TR-07 | Trip detail shows seat availability and fare. | M |
 | FR-TR-08 | Sold-out trips show a clear sold-out state. No waitlist. | M |
 | FR-TR-09 | Staff see only their own trips; Admin sees all trips. | M |
-| FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search. | M |
+| FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search. “Past” is evaluated in Asia/Dhaka. | M |
 
 ### 3.3 Booking
 
@@ -174,7 +175,7 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-PY-01 | Payment is completed through SSLCommerz hosted checkout in sandbox for Demo v0. | M |
-| FR-PY-02 | The SSLCommerz sandbox supports bKash, Nagad, and card payments [ASSUMPTION: A18]; no real money is collected; RailwayX does not handle raw card data. | M |
+| FR-PY-02 | The SSLCommerz sandbox account must enable bKash, Nagad, and card [ASSUMPTION: A18]; which methods are actually enabled is `[UNRESOLVED]` (UD-41). No real money is collected; RailwayX does not handle raw card data. | M |
 | FR-PY-03 | Payment webhooks are signature-verified and processed idempotently; the idempotency key is the PSP transaction ID. | M |
 | FR-PY-04 | A successful payment confirms the booking and issues the ticket. | M |
 | FR-PY-05 | A payment failure confirmed by the PSP releases held seats immediately; an abandoned payment releases held seats at hold expiry. | M |
@@ -285,7 +286,9 @@ Demo v0 is the thin vertical slice: demo inventory, sandbox payments, the DEMO w
 - Ticketing: `FR-TK-01`, `FR-TK-02`, `FR-TK-07`, `FR-TK-08`, `FR-TK-09`
 - Non-functional: `NFR-03`, `NFR-04`, `NFR-05`, `NFR-06`
 
-[ASSUMPTION] Demo v0 pre-loads a verified passenger and a published future trip. Registration, Staff/Admin operations, Bangla UI, OTP, rate limiting/CAPTCHA, email delivery, and multi-method payment coverage are Demo v1.
+[ASSUMPTION] Demo v0 pre-loads a verified passenger and a published future trip. Registration, email verification, Staff/Admin operations, Bangla UI, OTP, rate limiting/CAPTCHA, email delivery, support UI, and multi-method payment coverage are Demo v1.
+
+Email verification is not in Demo v0; the pre-loaded passenger is already verified. Late payment after hold expiry (`paid_after_expiry` via `FR-PY-09`) is Demo v0 scope and is not deferred.
 
 ### 5.2 Demo v1 (full demo MVP — must ship)
 
@@ -614,7 +617,7 @@ Demo v0 is the thin vertical slice: demo inventory, sandbox payments, the DEMO w
 | A15 | Bangla and English UI are required for the MVP. |
 | A16 | The web experience is mobile-first; native apps are future work. |
 | A17 | Legal, consumer-protection, and no-refund terms will be reviewed before launch. |
-| A18 | [ASSUMPTION] The selected PSP can enable bKash, Nagad, and card in sandbox, and can approve RailwayX's merchant account for production. |
+| A18 | [ASSUMPTION] The selected PSP can enable bKash, Nagad, and card in sandbox, and can approve RailwayX's merchant account for production. Which methods are enabled on the actual SSLCommerz sandbox account is `[UNRESOLVED]` (UD-41). |
 | A19 | [ASSUMPTION] SMS OTP delivery is reliable enough for launch in Bangladesh. |
 | A20 | [ASSUMPTION] Bangla content can be maintained and reviewed by the team. |
 | A21 | [ASSUMPTION] Basic rate-limiting and CAPTCHA thresholds can be tuned without blocking legitimate low-bandwidth users. |
@@ -622,6 +625,7 @@ Demo v0 is the thin vertical slice: demo inventory, sandbox payments, the DEMO w
 | A23 | The supply agreement must define whether the partner reimburses RailwayX for operator-cancelled trips. |
 | A24 | The database is MongoDB accessed only through Mongoose. Seat integrity uses a unique index plus atomic conditional updates; multi-document transactions require a replica set in local development and deployment. Hold expiry is checked against `expires_at` at read/write time; a sweeper is cleanup only and TTL-index deletion is never relied on for seat release. Money is stored as integer minor units (paisa), never floating point. |
 | A25 | Auth uses BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions (7-day lifetime [ASSUMPTION]) and CSRF protection on all state-changing requests. Password reset and password change revoke all existing sessions. Password hashing must use argon2id, scrypt or bcrypt; never plain or fast hashes. Web and API must share a parent domain or be proxied so cookies work. [ASSUMPTION: verify the BetterAuth MongoDB adapter, cookie sessions, and CSRF behavior against official docs before implementing.] |
+| A26 | Currency is BDT only. Trip times and search dates use Asia/Dhaka (UTC+6); persisted timestamps are UTC. A search date is a Bangladesh calendar date. |
 
 ---
 
@@ -637,11 +641,19 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 | UD-30 | Final PSP selection and production merchant eligibility (linked to UD-01/UD-02). Demo v0 uses SSLCommerz sandbox; production PSP and merchant eligibility remain unresolved. | Sandbox is sufficient for Demo v0; production payments need an approved merchant account. | Before production payments |
 | UD-32 | Does the supply partner reimburse RailwayX for operator-cancelled trips? (Linked to UD-01 and UD-04.) | Defines refund liability and financial exposure. | Before production launch |
 
+### Demo v0 open items
+
+| ID | Item | Status |
+|---|---|---|
+| UD-41 | Which payment methods (bKash, Nagad, card) are enabled on the SSLCommerz sandbox account. | `[UNRESOLVED]`; pending user verification of the sandbox account before Demo v0 payment testing. |
+
 ### Resolved in v0.4 (2026-12-11)
 
 | ID | Decision | Resolution | Date |
 |---|---|---|---|
 | UD-35 | Authentication approach (SRS-U-02) | **Server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions via BetterAuth, 7-day lifetime [ASSUMPTION].** CSRF protection applies to all state-changing requests. Password reset and password change revoke all existing sessions. Password hashing must use argon2id, scrypt or bcrypt; never plain or fast hashes. Web and API must share a parent domain or be proxied so cookies work. [ASSUMPTION: verify the BetterAuth MongoDB adapter, cookie sessions, and CSRF behavior against official docs before implementing.] | 2026-12-11 |
+| UD-37 | Currency | **BDT only.** No multi-currency in the MVP. | 2026-12-11 |
+| UD-38 | Time zone | **Trip times and search dates use Asia/Dhaka (UTC+6); persisted timestamps are UTC.** A search date is a Bangladesh calendar date. | 2026-12-11 |
 
 ### Resolved in v0.3 (2026-12-11)
 
@@ -676,7 +688,7 @@ The following are deferred and do not block the MVP build:
 - **UD-19:** Data retention and account deletion rules.
 - **UD-20:** PDF ticket vs email/in-app ticket.
 - **UD-21:** Whether unverified passengers may book.
-- **UD-22:** Whether Admin or Staff can create bookings manually.
+- **UD-22:** Whether Admin can create or amend bookings manually; Staff cannot.
 - **UD-23:** Localization scope beyond UI: emails, tickets, and support content.
 - **UD-24:** Whether phone OTP is mandatory before booking.
 - **UD-25:** SMS OTP provider and fallback path.
@@ -688,6 +700,8 @@ The following are deferred and do not block the MVP build:
 - **UD-33:** Do operators need team accounts and shared trips? (Organization-level ownership follow-up.)
 - **UD-34:** Rescheduling after an operational cancellation.
 - **UD-36:** MongoDB hosting for development and demo: Atlas vs local replica set. Multi-document transactions require a replica set.
+- **UD-39:** Email verification policy for Demo v1: whether required before booking, token lifetime, and resend limits.
+- **UD-40:** Support contact and support UI for Demo v1.
 
 ---
 
@@ -725,6 +739,8 @@ Demo v0 is ready when the 30 requirements in §5.1 pass their SRS acceptance cri
 - No real money, no production credentials, and the `PaymentProvider` and ticket interfaces exist.
 
 [ASSUMPTION] Demo v0 excludes registration, Staff/Admin operations, Bangla UI, OTP, rate limiting/CAPTCHA, email delivery, and payment-method coverage beyond the single sandbox method used.
+
+Email verification and support UI are out of Demo v0; the passenger is pre-loaded and verified.
 
 ### Demo v1
 
