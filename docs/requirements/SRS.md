@@ -66,6 +66,8 @@ See `docs/PROJECT.md` §5.3 for the complete future list. Each item below is exc
 | Upstream PSP/SMS/email failure | 502/503 or safe retry state | Safe retry message; no false success | `[UNRESOLVED]` |
 | Unexpected server failure | 500 | Correlation ID only; no stack trace or secrets | `[UNRESOLVED]` |
 
+**Resource access decision:** Access to another user's resource — booking, trip, or manifest — returns **404**. Role-based denial returns **403**.
+
 ---
 
 ## 2. Actors and role-permission matrix
@@ -118,9 +120,9 @@ Every cell is enforced server-side. Hidden UI and client-side checks are not con
 | C-01 | Inventory is internal demo inventory only; no upstream fulfillment or partner inventory feed. | No outbound inventory call exists; all trips/seats are RailwayX-managed (UD-01). |
 | C-02 | Demo only. Production launch is blocked until a written ticket acceptance agreement with a supply partner exists. | Demo release notes and UI state the limitation; production launch checklist remains blocked (UD-02). |
 | C-03 | Payments use PSP sandbox only; no production merchant account and no real money. | Sandbox base URL/credentials only; no live charge (UD-03, FR-PY-12). |
-| C-04 | Every demo ticket, confirmation page, and confirmation email displays the exact marker **DEMO – NOT VALID FOR TRAVEL**. | Exact-string assertions on all three surfaces (NFR-19, FR-TK-07). |
-| C-05 | Passenger-initiated refunds are not supported. | No passenger refund action or endpoint; UI shows no refund CTA (UD-04, FR-BK-11). |
-| C-06 | Operator cancellation creates pending refund records for confirmed bookings only, emails confirmed passengers, and requires manual Admin approval with full audit. Pending-payment bookings are expired and released with no refund record. | Integration test on cancellation; Staff refund attempt returns 403 (UD-05). |
+| C-04 | Every Demo v0 demo ticket and confirmation page displays the exact marker **DEMO – NOT VALID FOR TRAVEL**; the confirmation-email surface applies from Demo v1 and must show the same marker when present. | Exact-string assertions on ticket and confirmation page in Demo v0; confirmation-email assertion in Demo v1 (NFR-19, FR-TK-07). |
+| C-05 | Passenger-initiated refunds are not supported. Exception: Admin may record a manual `system_failure` refund, including for `paid_after_expiry`; this is not a passenger-initiated flow. | No passenger refund action or endpoint; UI shows no refund CTA; Admin manual record is audited (UD-04, FR-BK-11, FR-AD-07). |
+| C-06 | Operator cancellation creates pending refund records for confirmed bookings only, emails confirmed passengers, and requires manual Admin approval with full audit. Pending-payment bookings are expired and released with no refund record. Separately, Admin may record a manual `system_failure` refund covering `paid_after_expiry`; legal basis `[UNRESOLVED]`. | Integration test on cancellation; Staff refund attempt returns 403; `paid_after_expiry` manual `system_failure` refund test (UD-05, FR-AD-07). |
 | C-07 | Default remedy is a full refund to the original payment method; credit only by explicit passenger choice. | Refund record captures method; credit path requires recorded opt-in (UD-05). |
 | C-08 | No automated refund API is implemented. | Code-path and outbound-call test; manual record only (FR-AD-09). |
 | C-09 | Individual Staff ownership. Each trip has `owner_staff_id`; no Organization entity; one centralized authorization policy. | Cross-Staff access tests; schema has no organization collection (UD-07). |
@@ -170,13 +172,13 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 |---|---|
 | FR-TR-01 | Staff creates a trip with train name/number, origin, destination, departure time, arrival time, and single fare → 201 and a persisted trip owned by the creator; initial state (draft vs published) `[UNRESOLVED]`. Times are stored in UTC and displayed in Asia/Dhaka. Departure at/after arrival → 422. Fare ≤ 0 or invalid money format → 422. Unknown fields → 422. Fare representation `[UNRESOLVED]`. |
 | FR-TR-02 | By the time a trip is published, it has exactly 100 seats numbered 1–100, with no duplicates and no seat class. Direct insert of seat 101 or a duplicate fails a unique index or schema validation. Seat-creation timing is `[UNRESOLVED]`. |
-| FR-TR-03 | A draft trip never appears in passenger search. Its owner can retrieve and edit it; another Staff member cannot (403/404). Draft survives reload. |
+| FR-TR-03 | A draft trip never appears in passenger search. Its owner can retrieve and edit it; another Staff member cannot (404). Draft survives reload. |
 | FR-TR-04 | Owner publishes a valid future trip → status published and appears in search. Unpublish → removed from search. Non-owner → 403. Past/invalid publish → 422. Effect on existing bookings and UD-08 policy `[UNRESOLVED]`. |
 | FR-TR-05 | Search by origin, destination, and date returns only published future trips. Empty result → 200 with an empty collection. Draft/past/cancelled never appear. The search date is a Bangladesh calendar date (Asia/Dhaka). Stable ordering `[UNRESOLVED]`. |
-| FR-TR-06 | Each result contains train, route, departure, arrival, fare, and seats remaining. `seats_remaining = 100 − held − booked`. No passenger PII appears. Counts update after hold, expiry, and confirmation. |
-| FR-TR-07 | Published future trip detail returns availability and fare. Held/booked seats are unavailable. Draft/past/cancelled detail → 404 for a passenger. Availability consistency window `[UNRESOLVED]`. |
+| FR-TR-06 | Each result contains train, route, departure, arrival, fare, and seats remaining. `seats_remaining = 100 − active_holds − booked`, where active holds have `expires_at > now` at read time; expired holds are excluded. No passenger PII appears. Counts update after hold, expiry, and confirmation. |
+| FR-TR-07 | Published future trip detail returns availability and fare. Active held and booked seats are unavailable; expired holds are available, evaluated from `expires_at` at read time. Draft/past/cancelled detail → 404 for a passenger. Availability consistency window `[UNRESOLVED]`. |
 | FR-TR-08 | `seats_remaining = 0` → explicit sold-out state and no waitlist action. A booking attempt for a sold-out trip → 409 with state-specific message semantics. |
-| FR-TR-09 | Staff trip list returns only trips with `owner_staff_id = actor`; Admin returns all. Direct access to another Staff member's trip → 403/404. Two-Staff isolation test is mandatory. |
+| FR-TR-09 | Staff trip list returns only trips with `owner_staff_id = actor`; Admin returns all. Direct access to another Staff member's trip → 404. Two-Staff isolation test is mandatory. |
 | FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search and detail. “Past” is evaluated in Asia/Dhaka; the exact cut-off is `[UNRESOLVED]`. |
 
 ### 4.3 Booking
@@ -192,7 +194,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | FR-BK-07 | Two concurrent requests for the same seat → exactly one 201/confirmed and one 409; a unique index plus atomic conditional updates prevent duplicate active allocation; no overbooking after repeated attempts. The loser can choose another seat. |
 | FR-BK-08 | No per-person cap. One booking of 100 seats succeeds when all are available; 101 is rejected. Whether duplicate passenger identities are allowed `[UNRESOLVED]`. |
 | FR-BK-09 | Payment initiation requires an explicit acknowledgment flag. Missing acknowledgment → 422. The control is not pre-checked. Acknowledgment covers passenger-initiated final sale and the operator-cancellation exception. Exact copy `[UNRESOLVED]`. |
-| FR-BK-10 | Passenger sees only their own bookings. Another user's booking → 404/403 (choice `[UNRESOLVED]`). The view shows status, trip, seats, passengers, amount, and ticket. No Staff/Admin data leaks. |
+| FR-BK-10 | Passenger sees only their own bookings. Another user's booking → 404. The view shows status, trip, seats, passengers, amount, and ticket. No Staff/Admin data leaks. |
 | FR-BK-11 | No passenger cancel/refund action or endpoint exists. An attempted call → 404/405 (choice `[UNRESOLVED]`). The UI exposes no such action. |
 | FR-BK-12 | Only the PRD states are accepted: pending payment, confirmed, expired, payment failed, cancelled by admin, and `paid_after_expiry`. Invalid transitions → 409. Terminal states are immutable. `paid_after_expiry` requires Admin review and never auto-refunds. Each transition records source, target, timestamp, and actor/process. Remaining canonical enum names `[UNRESOLVED]`. |
 
@@ -208,7 +210,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | FR-PY-06 | Server compares webhook amount, currency (BDT), and status with the booking. A mismatch → no confirmation, flag/alert, and no client-trusted amount. |
 | FR-PY-07 | After success, exactly one receipt email is sent with amount, method, and reference. Delivery target is 5 minutes; retries occur on failure. |
 | FR-PY-08 | Admin reconciliation lists bookings/payments with filterable status, provider reference, amount, and method. Staff sees only owned trips. No Staff all-access. |
-| FR-PY-09 | A valid success webhook after hold expiry records the payment, sets the booking to `paid_after_expiry`, and flags it for Admin review. The payment is never silently lost and no automatic refund is issued. If the seat was reallocated, no double allocation occurs. |
+| FR-PY-09 | A valid success webhook after hold expiry records the payment, sets the booking to `paid_after_expiry`, and flags it for Admin review. The payment is never silently lost and no automatic refund is issued; Admin may record a manual `system_failure` refund under `FR-AD-07`. If the seat was reallocated, no double allocation occurs. |
 | FR-PY-10 | No passenger refund action or endpoint. Disputes/chargebacks are recorded as manual Admin exceptions with an audit entry. The passenger UI shows no refund CTA. |
 | FR-PY-11 | Contract tests pass for the `PaymentProvider` interface. Switching sandbox provider configuration does not change booking/payment domain logic. Interface method list `[UNRESOLVED]`. |
 | FR-PY-12 | Demo runtime accepts SSLCommerz sandbox configuration only and performs no live charge. A production credential/URL guard is verified. Enforcement mechanism `[UNRESOLVED]`. |
@@ -231,7 +233,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | FR-TK-04 | Simulated email failure is logged and retried; the booking remains confirmed and no rollback occurs. Retry schedule and alert threshold `[UNRESOLVED]`. |
 | FR-TK-05 | With email delivery disabled, the ticket remains available in the passenger account and is retrievable. Email is not required to access it. |
 | FR-TK-06 | Ticket and confirmation contain the independent-platform, not-official, and not-valid-for-travel statements. Exact legal copy `[UNRESOLVED]`. |
-| FR-TK-07 | The exact string **DEMO – NOT VALID FOR TRAVEL** is visible on the ticket, confirmation page, and confirmation email. Exact case, spacing, and dash are asserted; the marker is not hidden by CSS, image, or tooltip. |
+| FR-TK-07 | In Demo v0 the exact string **DEMO – NOT VALID FOR TRAVEL** is visible on the ticket and confirmation page; the confirmation-email surface is required from Demo v1. Exact case, spacing, and dash are asserted; the marker is not hidden by CSS, image, or tooltip. |
 | FR-TK-08 | `upstream_ticket_ref` is an optional field (absent or null). When a partner reference is supplied it persists; when absent the demo flow still works. It does not replace the RailwayX ticket code. Max length/charset `[UNRESOLVED]`. |
 | FR-TK-09 | Ticket/QR generation is behind an interface. A contract test proves the booking flow is unchanged when the implementation is swapped. Interface specification `[UNRESOLVED]`. |
 
@@ -240,8 +242,8 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | PRD ID | Testable acceptance criteria |
 |---|---|
 | FR-ST-01 | Dashboard lists only the actor's trips with booking counts. Counts match database records by status. Zero-trip state renders safely. No other Staff member's trip appears. |
-| FR-ST-02 | Manifest for an owned trip shows seat, passenger name, booking reference, and payment status. Another Staff member's manifest → 403/404. Pagination/export `[UNRESOLVED]`. |
-| FR-ST-03 | Staff A cannot read or modify Staff B's trips, bookings, or manifests. The server returns 403/404 (choice `[UNRESOLVED]`). UI hiding alone fails the test. Automated isolation test is mandatory. |
+| FR-ST-02 | Manifest for an owned trip shows seat, passenger name, booking reference, and payment status. Another Staff member's manifest → 404. Pagination/export `[UNRESOLVED]`. |
+| FR-ST-03 | Staff A cannot read or modify Staff B's trips, bookings, or manifests. The server returns 404. UI hiding alone fails the test. Automated isolation test is mandatory. |
 | FR-ST-04 | Staff calls to user-management or refund actions → 403. No corresponding UI control exists. Denial logging `[UNRESOLVED]`. |
 | FR-ST-05 | Staff cancellation request creates a request record without changing trip state. Admin approval executes FR-AD-05. Duplicate requests are idempotent. The request is audited. |
 | FR-ST-06 | Every trip has a non-null `owner_staff_id`. All ownership checks flow through one authorization policy. Access is denied by default. Direct-object-reference tests cover read and write. No Organization collection exists. |
@@ -257,7 +259,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | FR-AD-04 | Reports show bookings, revenue, payment status, and trip utilization. Totals reconcile to source records. Date range, definitions, and export `[UNRESOLVED]`. |
 | FR-AD-05 | Cancelling a trip marks it cancelled and removes it from search. Each confirmed affected booking gets a pending refund record with reason `operator_cancellation`, and each passenger is emailed. Cancellation is audited and idempotent. Pending-payment bookings are expired and their seats released with no refund record. |
 | FR-AD-06 | Admin views/filters the immutable audit log. Only Admin has full access; Staff sees own actions. Pagination/retention `[UNRESOLVED]`. |
-| FR-AD-07 | Admin approves/records a refund with approver, amount, method, timestamp, and reason. A full audit entry is written. Staff attempt → 403. No PSP refund API is called. |
+| FR-AD-07 | Admin approves/records a manual refund with approver, amount, method, timestamp, and reason code `operator_cancellation` or `system_failure` (including `paid_after_expiry`). A full audit entry is written. Passenger-initiated refunds remain unsupported. Staff attempt → 403. No PSP refund API is called. Legal basis for `system_failure` refunds is `[UNRESOLVED]`. |
 | FR-AD-08 | Default refund method is the original payment method. Credit is recorded only after an explicit passenger choice. Without a recorded choice, the default refund path applies. Choice-capture mechanism `[UNRESOLVED]`. |
 | FR-AD-09 | No automated refund outbound call exists. Tests assert the manual-only path and reject any automatic PSP refund invocation. |
 
@@ -291,7 +293,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | NFR-16 | Terms, no-refund disclosure, independent-platform disclaimer, and demo disclaimer are reviewed and approved before release. Legal approver `[UNRESOLVED]`. |
 | NFR-17 | Bangla text renders without truncation or broken layout in supported browsers and low-bandwidth conditions. Viewport matrix `[UNRESOLVED]`. |
 | NFR-18 | OTPs are time-limited, single-use, and rate-limited. Phone numbers are masked in logs. TTL and attempt limits `[UNRESOLVED]`. |
-| NFR-19 | Exact demo marker appears on ticket, confirmation page, and confirmation email. Automated exact-string test. |
+| NFR-19 | Exact demo marker appears on the Demo v0 ticket and confirmation page; the confirmation email is checked from Demo v1. Automated exact-string test. |
 | NFR-20 | Refund records contain reason code, approver, amount, and UTC timestamp. Audit records are append-only. Immutability test is mandatory. |
 
 ---
@@ -306,7 +308,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 - Record the payment exactly once; do not lose it.
 - Do not double-allocate a seat that was already released or rebooked.
 - Set the booking to `paid_after_expiry` and flag it in the Admin reconciliation view for manual resolution.
-- No automatic refund is issued; any remedy goes through manual Admin refund handling (FR-AD-07).
+- No automatic refund is issued; Admin may record a manual `system_failure` refund under `FR-AD-07`.
 - Passenger notification copy is `[UNRESOLVED]`.
 
 **Acceptance:** Integration test with a delayed webhook after expiry; payment record exists, booking is `paid_after_expiry`, no duplicate seat allocation, and Admin can resolve. No refund call is made.
@@ -396,7 +398,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 
 **Trigger:** Staff A requests Staff B's trip, manifest, bookings, or payment view.
 
-**Required behavior:** Deny server-side with 403/404 (choice `[UNRESOLVED]`); return no target data; record the denial if logging is approved. UI hiding is insufficient.
+**Required behavior:** Deny server-side with 404; return no target data; record the denial if logging is approved. UI hiding is insufficient.
 
 **Acceptance:** Security test with two Staff accounts and direct-object-reference requests.
 
@@ -404,63 +406,65 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 
 ## 7. Traceability
 
+Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; all other requirement IDs are **N**. The user-story table is not ID-based; Demo v0 scope is traced through 7.1–7.2.
+
 ### 7.1 Functional requirements → test type
 
-| Requirement | Test type | Requirement | Test type |
-|---|---|---|---|
-| FR-AC-01 | I, E, S | FR-AC-02 | I, E |
-| FR-AC-03 | I, E, S | FR-AC-04 | I, E, S |
-| FR-AC-05 | I, E | FR-AC-06 | I, D, S |
-| FR-AC-07 | I, E, S | FR-AC-08 | I, S |
-| FR-AC-09 | I, E, S | FR-AC-10 | E, A |
-| FR-AC-11 | I, S, P | FR-AC-12 | I, E, S |
-| FR-TR-01 | I, D | FR-TR-02 | I, D |
-| FR-TR-03 | I, E | FR-TR-04 | I, E, S |
-| FR-TR-05 | I, E | FR-TR-06 | I, E |
-| FR-TR-07 | I, E | FR-TR-08 | I, E |
-| FR-TR-09 | I, S | FR-TR-10 | I, E |
-| FR-BK-01 | I, E | FR-BK-02 | I, E |
-| FR-BK-03 | U, I | FR-BK-04 | I, C |
-| FR-BK-05 | I, C | FR-BK-06 | I, C |
-| FR-BK-07 | C, I | FR-BK-08 | I, E |
-| FR-BK-09 | E | FR-BK-10 | I, E, S |
-| FR-BK-11 | I, E | FR-BK-12 | I, U |
-| FR-PY-01 | I, E | FR-PY-02 | E |
-| FR-PY-03 | I, S | FR-PY-04 | I, E |
-| FR-PY-05 | I | FR-PY-06 | I, S |
-| FR-PY-07 | I, E | FR-PY-08 | I, E |
-| FR-PY-09 | I, C | FR-PY-10 | I, E |
-| FR-PY-11 | U, I | FR-PY-12 | I, S |
-| FR-LC-01 | E, A | FR-LC-02 | E |
-| FR-LC-03 | E, A | FR-TK-01 | I, D |
-| FR-TK-02 | E | FR-TK-03 | I, E |
-| FR-TK-04 | I | FR-TK-05 | E |
-| FR-TK-06 | E | FR-TK-07 | E |
-| FR-TK-08 | I, D | FR-TK-09 | U, I |
-| FR-ST-01 | I, E | FR-ST-02 | I, E, S |
-| FR-ST-03 | I, S | FR-ST-04 | I, S |
-| FR-ST-05 | I, E | FR-ST-06 | I, S |
-| FR-ST-07 | I, S | FR-AD-01 | I, E, S |
-| FR-AD-02 | I, E | FR-AD-03 | I, E, S |
-| FR-AD-04 | I, E | FR-AD-05 | I, E |
-| FR-AD-06 | I, S | FR-AD-07 | I, E, S |
-| FR-AD-08 | I, E | FR-AD-09 | I, S |
-| FR-NT-01 | I, E | — | — |
+| Requirement | Test type | Demo v0 | Requirement | Test type | Demo v0 |
+|---|---|---|---|---|---|
+| FR-AC-01 | I, E, S | N | FR-AC-02 | I, E | N |
+| FR-AC-03 | I, E, S | Y | FR-AC-04 | I, E, S | N |
+| FR-AC-05 | I, E | N | FR-AC-06 | I, D, S | N |
+| FR-AC-07 | I, E, S | N | FR-AC-08 | I, S | N |
+| FR-AC-09 | I, E, S | N | FR-AC-10 | E, A | N |
+| FR-AC-11 | I, S, P | N | FR-AC-12 | I, E, S | N |
+| FR-TR-01 | I, D | N | FR-TR-02 | I, D | Y |
+| FR-TR-03 | I, E | N | FR-TR-04 | I, E, S | N |
+| FR-TR-05 | I, E | Y | FR-TR-06 | I, E | Y |
+| FR-TR-07 | I, E | Y | FR-TR-08 | I, E | N |
+| FR-TR-09 | I, S | N | FR-TR-10 | I, E | N |
+| FR-BK-01 | I, E | Y | FR-BK-02 | I, E | Y |
+| FR-BK-03 | U, I | Y | FR-BK-04 | I, C | Y |
+| FR-BK-05 | I, C | Y | FR-BK-06 | I, C | Y |
+| FR-BK-07 | C, I | Y | FR-BK-08 | I, E | N |
+| FR-BK-09 | E | N | FR-BK-10 | I, E, S | N |
+| FR-BK-11 | I, E | N | FR-BK-12 | I, U | Y |
+| FR-PY-01 | I, E | Y | FR-PY-02 | E | N |
+| FR-PY-03 | I, S | Y | FR-PY-04 | I, E | Y |
+| FR-PY-05 | I | Y | FR-PY-06 | I, S | Y |
+| FR-PY-07 | I, E | N | FR-PY-08 | I, E | N |
+| FR-PY-09 | I, C | Y | FR-PY-10 | I, E | N |
+| FR-PY-11 | U, I | Y | FR-PY-12 | I, S | Y |
+| FR-LC-01 | E, A | N | FR-LC-02 | E | N |
+| FR-LC-03 | E, A | N | FR-TK-01 | I, D | Y |
+| FR-TK-02 | E | Y | FR-TK-03 | I, E | N |
+| FR-TK-04 | I | N | FR-TK-05 | E | N |
+| FR-TK-06 | E | N | FR-TK-07 | E | Y |
+| FR-TK-08 | I, D | Y | FR-TK-09 | U, I | Y |
+| FR-ST-01 | I, E | N | FR-ST-02 | I, E, S | N |
+| FR-ST-03 | I, S | N | FR-ST-04 | I, S | N |
+| FR-ST-05 | I, E | N | FR-ST-06 | I, S | N |
+| FR-ST-07 | I, S | N | FR-AD-01 | I, E, S | N |
+| FR-AD-02 | I, E | N | FR-AD-03 | I, E, S | N |
+| FR-AD-04 | I, E | N | FR-AD-05 | I, E | N |
+| FR-AD-06 | I, S | N | FR-AD-07 | I, E, S | N |
+| FR-AD-08 | I, E | N | FR-AD-09 | I, S | N |
+| FR-NT-01 | I, E | N | — | — | — |
 
 ### 7.2 Non-functional requirements → test type
 
-| Requirement | Test type | Requirement | Test type |
-|---|---|---|---|
-| NFR-01 | P | NFR-02 | P, M |
-| NFR-03 | I, C, D | NFR-04 | C |
-| NFR-05 | S, I | NFR-06 | I, S |
-| NFR-07 | S, M | NFR-08 | I, M |
-| NFR-09 | I, M | NFR-10 | P, C |
-| NFR-11 | A, M | NFR-12 | E, A |
-| NFR-13 | E, A | NFR-14 | I, M |
-| NFR-15 | U, I, M | NFR-16 | M |
-| NFR-17 | E, A | NFR-18 | I, S |
-| NFR-19 | E | NFR-20 | I, S |
+| Requirement | Test type | Demo v0 | Requirement | Test type | Demo v0 |
+|---|---|---|---|---|---|
+| NFR-01 | P | N | NFR-02 | P, M | N |
+| NFR-03 | I, C, D | Y | NFR-04 | C | Y |
+| NFR-05 | S, I | Y | NFR-06 | I, S | Y |
+| NFR-07 | S, M | N | NFR-08 | I, M | N |
+| NFR-09 | I, M | N | NFR-10 | P, C | N |
+| NFR-11 | A, M | N | NFR-12 | E, A | N |
+| NFR-13 | E, A | N | NFR-14 | I, M | N |
+| NFR-15 | U, I, M | N | NFR-16 | M | N |
+| NFR-17 | E, A | N | NFR-18 | I, S | N |
+| NFR-19 | E | N | NFR-20 | I, S | N |
 
 ### 7.3 User stories → test type
 
@@ -488,7 +492,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | SRS-U-05 | Rate-limit thresholds/windows and CAPTCHA provider/actions | FR-AC-11, FR-AC-12 | Before abuse-control work |
 | SRS-U-06 | Final seat-hold duration | FR-BK-04, FR-BK-06 | Before booking work |
 | SRS-U-07 | Booking reference format and ticket QR payload | FR-BK-05, FR-TK-02 | Before booking/ticket work |
-| SRS-U-11 | Credit-choice capture and refund timeline | FR-AD-07, FR-AD-08, EX-05 | Before refund work |
+| SRS-U-11 | Credit-choice capture, refund timeline, and legal basis for `system_failure` refunds | FR-AD-07, FR-AD-08, EX-05 | Before refund work |
 | SRS-U-12 | Report definitions, date range, and export | FR-AD-04 | Before reporting work |
 | SRS-U-13 | Email retry schedule, bounce handling, and exact legal copy | FR-TK-03, FR-TK-06, NFR-14 | Before email work |
 | SRS-U-14 | Browser support list, viewport matrix, and default locale | NFR-11, NFR-12, NFR-17, FR-LC-01 | Before QA |

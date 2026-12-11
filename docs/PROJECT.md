@@ -147,8 +147,8 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-TR-03 | Staff can save a trip as draft. | M |
 | FR-TR-04 | Staff can publish and unpublish their own trips. | M |
 | FR-TR-05 | Passengers can search published, future trips by origin, destination, and date. The search date is a Bangladesh calendar date (Asia/Dhaka). | M |
-| FR-TR-06 | Search results show train, route, times, fare, and seats remaining. | M |
-| FR-TR-07 | Trip detail shows seat availability and fare. | M |
+| FR-TR-06 | Search results show train, route, times, fare, and seats remaining. `seats_remaining` excludes expired holds, evaluated from `expires_at` at read time. | M |
+| FR-TR-07 | Trip detail shows seat availability and fare. Expired holds are treated as available, evaluated from `expires_at` at read time. | M |
 | FR-TR-08 | Sold-out trips show a clear sold-out state. No waitlist. | M |
 | FR-TR-09 | Staff see only their own trips; Admin sees all trips. | M |
 | FR-TR-10 | Draft, past, and cancelled trips are excluded from passenger search. “Past” is evaluated in Asia/Dhaka. | M |
@@ -182,7 +182,7 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-PY-06 | Payment amount, currency, and status are verified server-side. | M |
 | FR-PY-07 | A payment receipt is emailed after success. | M |
 | FR-PY-08 | Admin has a payment reconciliation view across bookings. | M |
-| FR-PY-09 | If payment succeeds after the hold expired, the system must not lose the payment; the booking enters `paid_after_expiry` and is flagged for Admin review. No automatic refund is issued. | M |
+| FR-PY-09 | If payment succeeds after the hold expired, the system must not lose the payment; the booking enters `paid_after_expiry` and is flagged for Admin review. No automatic refund is issued; Admin may record a manual `system_failure` refund under `FR-AD-07`. | M |
 | FR-PY-10 | Passenger-initiated refunds are not supported. Disputes and chargebacks are handled manually by Admin as documented exceptions. | M |
 | FR-PY-11 | Payments are implemented behind a `PaymentProvider` interface so the PSP can be swapped without changing booking logic. | M |
 | FR-PY-12 | Demo v0 uses only the SSLCommerz sandbox; no production merchant account or real money is used. | M |
@@ -205,7 +205,7 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-TK-04 | Email failures are logged and retried; they never roll back a confirmed booking. | M |
 | FR-TK-05 | The ticket is always available in the passenger's account, independent of email delivery. | M |
 | FR-TK-06 | Every demo ticket and confirmation clearly states that RailwayX is independent, not an official railway ticket, and is not valid for travel. | M |
-| FR-TK-07 | All demo tickets and confirmations visibly display **DEMO – NOT VALID FOR TRAVEL**. | M |
+| FR-TK-07 | All demo tickets and confirmation pages visibly display **DEMO – NOT VALID FOR TRAVEL**. The confirmation-email surface is required from Demo v1. | M |
 | FR-TK-08 | The data model includes an optional `upstream_ticket_ref` field for a future partner-issued PNR. | M |
 | FR-TK-09 | Ticket/QR generation sits behind an interface so the ticket acceptance model can change later without reworking booking logic. | M |
 
@@ -231,7 +231,7 @@ Priority: **M** = Must for MVP, **S** = Should for MVP, **C** = Could / future.
 | FR-AD-04 | Admin can view basic reports: bookings, revenue, payment status, and trip utilization. | S |
 | FR-AD-05 | When Admin cancels a trip, every confirmed affected booking gets a pending refund record with reason code `operator_cancellation`; affected passengers are emailed. Pending-payment bookings are expired and their seats released, with no refund record. | M |
 | FR-AD-06 | Admin can review audit logs for privileged actions. | S |
-| FR-AD-07 | Admin approves and records each operator-cancellation refund manually, with a full audit log. Staff cannot record refunds. | M |
+| FR-AD-07 | Admin approves and records manual refunds with reason code `operator_cancellation` or `system_failure` (including `paid_after_expiry`), with a full audit log. Passenger-initiated refunds remain unsupported and no automatic refund is issued. Staff cannot record refunds. Legal basis for `system_failure` refunds is `[UNRESOLVED]`. | M |
 | FR-AD-08 | The default remedy is a full refund to the original payment method. Credit is used only when the passenger explicitly chooses it. | M |
 | FR-AD-09 | No automated refund API is implemented in the MVP. | M |
 
@@ -268,7 +268,7 @@ Targets marked “proposed” require approval.
 | NFR-16 | Compliance | Clear terms, no-refund disclosure, independent-platform disclaimer, and legal review before launch. |
 | NFR-17 | Bangla rendering | Bangla text renders correctly across supported browsers and devices, including low-bandwidth conditions. |
 | NFR-18 | OTP security | Phone OTPs are time-limited, single-use, and rate-limited; phone numbers are masked in logs. |
-| NFR-19 | Demo labeling | Every demo ticket, confirmation page, and confirmation email displays **DEMO – NOT VALID FOR TRAVEL**. |
+| NFR-19 | Demo labeling | Every demo ticket and confirmation page displays **DEMO – NOT VALID FOR TRAVEL** in Demo v0; the confirmation-email surface applies from Demo v1. |
 | NFR-20 | Refund auditability | Operator-cancellation refunds are recorded manually with reason code, approver, amount, and timestamp in an immutable audit log. |
 
 ---
@@ -719,6 +719,7 @@ The following are deferred and do not block the MVP build:
 | No-refund disputes and chargebacks | High | Clear terms, legal review, manual admin process |
 | Refund liability after operator cancellation | High | Pending refund records, audited Admin approval, supply-agreement reimbursement terms (UD-32) |
 | Scalping due to no per-person limit | Medium | Basic rate limiting and CAPTCHA in MVP; hard caps and analytics later (UD-09) |
+| One passenger holds all 100 seats in Demo v0 | High | Demo v0 has no per-person cap, a 15-minute hold, and no rate limiting. Acceptable for demo only; production launch is blocked until per-person limits and abuse controls are approved. |
 | Staff access to another staff member's data | High | Server-side ownership checks and authorization tests |
 | Payment succeeds after hold expiry | High | Enter `paid_after_expiry`, flag for Admin review, never auto-refund, never silently lose payment |
 
@@ -771,6 +772,7 @@ Production launch additionally requires:
 - A selected PSP with an approved production merchant account (UD-30).
 - Defined partner reimbursement for operator-cancelled trips (UD-32).
 - Resolution of the production legal, consumer-protection, and refund-liability terms.
+- A decision on per-person purchase caps and abuse controls for the all-seats hold scenario.
 
 ---
 
