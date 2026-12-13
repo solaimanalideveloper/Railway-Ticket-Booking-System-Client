@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | **Draft for approval** — resolves SRS-U-03 pending Product/Engineering/QA sign-off |
-| Version | 0.1 |
+| Version | 0.2 |
 | Date | 2026-12-13 |
 | Machine-readable source | [`docs/openapi.yaml`](./openapi.yaml) (OpenAPI 3.1) |
 | Subordinate to | [`PROJECT.md`](./PROJECT.md), [`requirements/SRS.md`](./requirements/SRS.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md) |
@@ -434,7 +434,7 @@ Create a pending-payment booking and atomically hold 1–100 seats (`FR-BK-01`�
 - **Rules:**
   - The server computes `totalPaisa = trip.farePaisa × seatCount`; client amounts are never trusted (`FR-BK-03`).
   - Hold set is **all-or-nothing**: if any selected seat is held (`expiresAt > now`) or booked, the entire request fails with `409 SEAT_UNAVAILABLE` and no seat is claimed (`NFR-03`, `NFR-04`, `EX-03`). The client must re-fetch the seat map.
-  - `holdExpiresAt = now + holdDuration`. Default 15 minutes; final duration **[UNRESOLVED]** (`A10`, `SRS-U-06`).
+  - `holdExpiresAt = now + holdDuration`. Hold duration is **10 minutes** (A10/UD-10, approved 2026-12-13); `holdExpiresInSeconds` reflects the remaining time.
   - `bookingReference` is unique and generated server-side; format **[UNRESOLVED]** (`SRS-U-07`). Collision retry is mandatory (`FR-BK-05`).
   - Accepted payment-seat count is 1–100 with no per-person cap (`FR-BK-08`).
   - No ticket or confirmation email is produced here.

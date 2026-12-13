@@ -1,7 +1,7 @@
 # RailwayX Domain Model — Demo v0
 
-Version: 0.1
-Date: 2026-12-11
+Version: 0.2
+Date: 2026-12-13
 Status: Draft
 
 Subordinate to docs/PROJECT.md. On conflict, PROJECT.md and SRS.md win.
@@ -208,5 +208,5 @@ A Booking can hold 1–100 seats. Each option must make the hold set all-or-noth
 - **Seat storage:** FR-TR-02 requires 100 unique numbered seats, but no storage form is selected; per-seat documents and a Trip-embedded seat array remain open — **PROJECT §3.2; SRS §1.3/§4.2**.
 - SRS FR-TR-02 verifies uniqueness through a unique index or schema validation, while the PROJECT permits atomic conditional updates. This supports either storage option and is `[UNRESOLVED]`.
 - Demo v0 includes `paid_after_expiry` and manual `system_failure` refund handling, while Staff/Admin operational surfaces are not in the 30-ID Demo v0 trace set. This scope tension has no recorded resolution.
-- Hold duration is proposed as 15 minutes, but the final duration remains `[UNRESOLVED]`.
+- Hold duration is **10 minutes** (approved 2026-12-13; `PROJECT.md` A10/UD-10). Expiry is evaluated from `expires_at` at read/write time; TTL cleanup is not correctness.
 - Refund legal basis and Admin manual-Booking permission remain `[UNRESOLVED]`.

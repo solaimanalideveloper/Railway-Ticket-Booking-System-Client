@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Status | Draft for review |
-| Version | 1.1 |
-| Date | 2026-12-11 |
-| Source of truth | `docs/PROJECT.md` v0.4 (2026-12-11) |
+| Version | 1.2 |
+| Date | 2026-12-13 |
+| Source of truth | `docs/PROJECT.md` v0.5 (2026-12-13) |
 | Scope | Demo v0 slice; full MVP criteria |
 | Related | `AGENTS.md`, `docs/PROJECT.md` |
 
@@ -188,7 +188,7 @@ The PRD requirement text is normative and is not reproduced here. Each row adds 
 | FR-BK-01 | Selecting 1–100 available seats is accepted. Zero, more than 100, or duplicate seat IDs → 422. A held/booked seat → 409. All 100 seats are selectable when available. |
 | FR-BK-02 | Exactly one passenger name per selected seat plus a lead email is required. Missing/blank name, count mismatch, or invalid email → 422. Name length/charset `[UNRESOLVED]`. |
 | FR-BK-03 | Server total equals trip fare × seat count. Any client-supplied amount is ignored; a tampered amount has no effect on the recorded total. Fees/taxes are `[UNRESOLVED]`. |
-| FR-BK-04 | Pending payment creates one hold per selected seat with an `expires_at`. Seats display as held. Default hold is 15 minutes per A10; final duration `[UNRESOLVED]`. Hold creation is atomic. Expiry is evaluated from `expires_at` at read/write; TTL cleanup is not correctness. |
+| FR-BK-04 | Pending payment creates one hold per selected seat with an `expires_at`. Seats display as held. Hold is **10 minutes** (A10/UD-10, approved 2026-12-13). Hold creation is atomic. Expiry is evaluated from `expires_at` at read/write; TTL cleanup is not correctness. |
 | FR-BK-05 | A pending booking receives a unique reference. Two concurrent creations receive distinct references. Reference format `[UNRESOLVED]`; collision retry is required. |
 | FR-BK-06 | On PSP-confirmed payment failure, seats become bookable again immediately; on abandonment, seats become bookable at hold expiry. The booking becomes expired/payment-failed and no ticket is issued. Release is driven by `expires_at` checks, never by TTL deletion. |
 | FR-BK-07 | Two concurrent requests for the same seat → exactly one 201/confirmed and one 409; a unique index plus atomic conditional updates prevent duplicate active allocation; no overbooking after repeated attempts. The loser can choose another seat. |
@@ -490,7 +490,6 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | SRS-U-03 | API response envelope, error codes, and exact error copy | All FRs | Before API contract |
 | SRS-U-04 | OTP length, TTL, attempt cap, resend window, provider, fallback | FR-AC-09, NFR-18 | Before OTP work |
 | SRS-U-05 | Rate-limit thresholds/windows and CAPTCHA provider/actions | FR-AC-11, FR-AC-12 | Before abuse-control work |
-| SRS-U-06 | Final seat-hold duration | FR-BK-04, FR-BK-06 | Before booking work |
 | SRS-U-07 | Booking reference format and ticket QR payload | FR-BK-05, FR-TK-02 | Before booking/ticket work |
 | SRS-U-11 | Credit-choice capture, refund timeline, and legal basis for `system_failure` refunds | FR-AD-07, FR-AD-08, EX-05 | Before refund work |
 | SRS-U-12 | Report definitions, date range, and export | FR-AD-04 | Before reporting work |
@@ -507,6 +506,12 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | SRS-U-23 | Support contact and support UI for Demo v1 (UD-40); no support UI in Demo v0 | None yet in Demo v0 | Before Demo v1 support work |
 | SRS-U-24 | Payment methods enabled on the SSLCommerz sandbox account (UD-41); pending user verification | FR-PY-01, FR-PY-02 | Before Demo v0 payment testing |
 | SRS-U-25 | Whether Admin can create or amend bookings manually (UD-22); Staff cannot | Role matrix, FR-BK-* | Before Admin booking work |
+
+### Resolved on 2026-12-13
+
+| ID | Resolution |
+|---|---|
+| SRS-U-06 | Final seat-hold duration is **10 minutes** (`PROJECT.md` v0.5, A10/UD-10). Expiry is evaluated from `expires_at` at read/write time; TTL cleanup is not correctness. |
 
 ### Resolved on 2026-12-11
 

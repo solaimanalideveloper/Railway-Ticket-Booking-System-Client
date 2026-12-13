@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Demo v0 target; Demo v1 and production launch blocked |
-| Version | 0.4 |
-| Last updated | 2026-12-11 |
+| Version | 0.5 |
+| Last updated | 2026-12-13 |
 | Owner | Product |
 | Related | `AGENTS.md`, `docs/` |
 | Repository state | Documentation only; no application code present |
@@ -609,7 +609,7 @@ Email verification is not in Demo v0; the pre-loaded passenger is already verifi
 | A7 | The MVP is designed around specific seat selection; quantity-only booking remains an open alternative (UD-12). |
 | A8 | There is no per-person ticket limit; one booking may include up to 100 seats. |
 | A9 | Passenger-initiated sales are final; there is no passenger cancellation or refund flow. Operator cancellations receive a manual refund per UD-05. |
-| A10 | A 15-minute seat hold is the proposed default; the final duration is unresolved. |
+| A10 | A 10-minute seat hold is approved for the MVP (UD-10, resolved 2026-12-13). |
 | A11 | Demo v0 uses SSLCommerz sandbox behind the `PaymentProvider` interface. Production PSP selection and merchant eligibility remain unresolved (UD-30). One transactional email provider will also be selected. |
 | A12 | Staff accounts are created by Admin; there is no public Staff signup. |
 | A13 | Each trip has one owning Staff member; organization-level ownership is deferred (UD-07). |
@@ -647,6 +647,12 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 |---|---|---|
 | UD-41 | Which payment methods (bKash, Nagad, card) are enabled on the SSLCommerz sandbox account. | `[UNRESOLVED]`; pending user verification of the sandbox account before Demo v0 payment testing. |
 
+### Resolved in v0.5 (2026-12-13)
+
+| ID | Decision | Resolution | Date |
+|---|---|---|---|
+| UD-10 | Final seat-hold duration | **10 minutes.** Pending-payment bookings hold selected seats for 10 minutes; expiry is evaluated from `expires_at` at read/write time, not by TTL deletion. | 2026-12-13 |
+
 ### Resolved in v0.4 (2026-12-11)
 
 | ID | Decision | Resolution | Date |
@@ -677,7 +683,6 @@ The following are deferred and do not block the MVP build:
 
 - **UD-08:** Can Staff edit or unpublish a trip after bookings exist?
 - **UD-09:** Should hard per-person purchase limits be added later? Basic rate limiting and CAPTCHA are in MVP.
-- **UD-10:** Final seat-hold duration.
 - **UD-11:** Are intermediate stops required later?
 - **UD-12:** Specific seat selection vs quantity-only booking.
 - **UD-13:** Email provider selection.
@@ -719,7 +724,7 @@ The following are deferred and do not block the MVP build:
 | No-refund disputes and chargebacks | High | Clear terms, legal review, manual admin process |
 | Refund liability after operator cancellation | High | Pending refund records, audited Admin approval, supply-agreement reimbursement terms (UD-32) |
 | Scalping due to no per-person limit | Medium | Basic rate limiting and CAPTCHA in MVP; hard caps and analytics later (UD-09) |
-| One passenger holds all 100 seats in Demo v0 | High | Demo v0 has no per-person cap, a 15-minute hold, and no rate limiting. Acceptable for demo only; production launch is blocked until per-person limits and abuse controls are approved. |
+| One passenger holds all 100 seats in Demo v0 | High | Demo v0 has no per-person cap, a 10-minute hold, and no rate limiting. Acceptable for demo only; production launch is blocked until per-person limits and abuse controls are approved. |
 | Staff access to another staff member's data | High | Server-side ownership checks and authorization tests |
 | Payment succeeds after hold expiry | High | Enter `paid_after_expiry`, flag for Admin review, never auto-refund, never silently lose payment |
 
