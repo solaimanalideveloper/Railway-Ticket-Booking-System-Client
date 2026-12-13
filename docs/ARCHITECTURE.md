@@ -65,7 +65,7 @@ The diagram is a logical boundary, not a deployment decision. Demo v0 uses a pre
 - Validates request boundaries, computes totals from server-side fares, checks seat holds against `expires_at`, and applies booking/payment transitions.
 - Keeps route handlers thin; application/domain services own workflows.
 - Uses `packages/shared` only for cross-app types, schemas, constants, and pure utilities. No cross-app imports outside that package.
-- API route names, response envelope, and provider interface methods remain governed by the approved API contract; where not defined, they are unresolved.
+- The proposed route names, response envelope, error codes, and provider-facing request shapes are defined in [`API.md`](./API.md) (rules and rationale) and [`openapi.yaml`](./openapi.yaml) (OpenAPI 3.1). That contract is a draft until approved; requirements it does not settle remain unresolved.
 
 ## 3. Backend modules
 

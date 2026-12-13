@@ -1,0 +1,3893 @@
+openapi: 3.1.0
+
+info:
+  title: RailwayX API
+  version: 0.1.0-draft
+  summary: REST contract between the RailwayX web app and API (demo only)
+  description: |
+    Proposed HTTP contract for RailwayX. Subordinate to `docs/PROJECT.md` and
+    `docs/requirements/SRS.md`; rationale and business rules live in `docs/API.md`.
+
+    Demo only: no endpoint collects real money or issues a ticket valid for
+    travel. Every ticket carries the literal marker `DEMO – NOT VALID FOR TRAVEL`.
+
+    Sessions are server-side httpOnly cookies issued by BetterAuth. Every
+    state-changing request except the documented exemptions also requires the
+    `X-CSRF-Token` header. Errors use the envelope in `docs/API.md` §1.8 and are
+    never localized by the API; the web app localizes by error `code`.
+
+    Amounts are integer paisa with `currency: BDT`. Calendar dates are
+    Asia/Dhaka dates; timestamps are UTC RFC 3339 with a `Z` suffix.
+  license:
+    name: Proprietary
+
+servers:
+  - url: http://localhost:3001/api/v1
+    description: Local development
+  - url: https://{host}/api/v1
+    description: Deployed environment (topology unresolved)
+    variables:
+      host:
+        default: api.example.test
+        description: Environment host; shares a parent domain with the web app or is proxied.
+
+security:
+  - cookieAuth: []
+
+tags:
+  - name: System
+    description: Liveness only. No business data.
+  - name: Auth
+    description: Registration, login, verification, password, and OTP flows.
+  - name: Account
+    description: The authenticated actor's own profile.
+  - name: Trips
+    description: Published trip discovery for passengers.
+  - name: Availability
+    description: Seat map for a published trip.
+  - name: Bookings
+    description: Reservations (seat holds) and passenger bookings.
+  - name: Payments
+    description: Hosted checkout sessions, PSP callbacks, and reconciliation.
+  - name: Tickets
+    description: Demo confirmation tickets.
+  - name: Staff
+    description: Staff-owned trip management and manifests.
+  - name: Admin
+    description: Platform administration and manual exceptions.
+  - name: Audit
+    description: Append-only audit records.
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Liveness probe
+      description: |
+        Public, unauthenticated, and data-free. Exposes no dependency detail,
+        environment name, or version hash.
+      security: []
+      x-demo-scope: v0
+      x-requirement: NFR-09
+      responses:
+        '200':
+          description: Service is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '500':
+          $ref: '#/components/responses/Error500'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerPassenger
+      summary: Register a passenger account
+      description: |
+        Public passenger self-registration. Any supplied role other than the
+        implicit `passenger` is rejected as an unknown field. No session is
+        established on success.
+
+        Rate-limited and CAPTCHA-protected (FR-AC-11, FR-AC-12).
+      security: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Passenger account created in an unverified state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          description: Email already registered (EMAIL_ALREADY_REGISTERED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Create a server-side cookie session
+      description: |
+        Public. On success sets the `httpOnly`, `Secure`, `SameSite=Lax`
+        session cookie with a 7-day lifetime (assumption). Invalid credentials
+        return a generic 401 that never reveals whether the email exists.
+        A deactivated account returns 403 ACCOUNT_DISABLED (FR-AC-07).
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-AC-03
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Session established; session cookie set.
+          headers:
+            Set-Cookie:
+              description: Session cookie (name is provider-defined).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Error403AccountDisabled'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Destroy the current session
+      description: |
+        Any authenticated role, self only. CSRF required. Idempotent: logging
+        out twice still returns 204.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v0
+      x-requirement: FR-AC-03
+      responses:
+        '204':
+          description: Session destroyed and cookie expired.
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+  /auth/email/verifications:
+    post:
+      tags: [Auth]
+      operationId: verifyEmail
+      summary: Consume an email verification token
+      description: |
+        Public; possession of the emailed token is the credential. Calling it
+        for an already verified address still returns 200. Not in Demo v0
+        (the pre-loaded passenger is verified).
+      security: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-02
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationRequest'
+      responses:
+        '200':
+          description: Email verified.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [emailVerified]
+                    properties:
+                      emailVerified:
+                        type: boolean
+                        const: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/email/verification-requests:
+    post:
+      tags: [Auth]
+      operationId: requestEmailVerification
+      summary: Resend the verification email
+      description: |
+        Any authenticated role, self only. CSRF required. One email per
+        request; resend limits are unresolved.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-02
+      responses:
+        '202':
+          description: Verification email scheduled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+        '409':
+          description: Email is already verified (INVALID_STATE).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/password/reset-requests:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      summary: Request a password reset link
+      description: |
+        Public and rate-limited. Always returns 202 whether or not the address
+        exists (FR-AC-04); no account-existence disclosure.
+      security: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-04
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: Request accepted (always, for any well-formed email).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedResponse'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/password/resets:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Set a new password with a reset token
+      description: |
+        Public; the emailed token is the credential. On success every existing
+        session for the user is revoked (C-20).
+      security: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-04
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmRequest'
+      responses:
+        '200':
+          description: Password changed and all sessions revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [passwordReset]
+                    properties:
+                      passwordReset:
+                        type: boolean
+                        const: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/password/changes:
+    post:
+      tags: [Auth]
+      operationId: changePassword
+      summary: Change the current password
+      description: |
+        Any authenticated role, self only. CSRF required. On success every
+        session is revoked, including the caller's, so the next protected
+        request returns 401 (C-20).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: C-20
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '200':
+          description: Password changed and all sessions revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [passwordChanged]
+                    properties:
+                      passwordChanged:
+                        type: boolean
+                        const: true
+        '401':
+          $ref: '#/components/responses/Error401InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /auth/phone/otp-challenges:
+    post:
+      tags: [Auth]
+      operationId: createOtpChallenge
+      summary: Send a phone OTP
+      description: |
+        Any authenticated role, self only. CSRF required. Rate-limited.
+        A SMS provider failure returns 502 and never a false success.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-09
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpChallengeRequest'
+      responses:
+        '202':
+          description: OTP challenge created.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [accepted, expiresAt]
+                    properties:
+                      accepted:
+                        type: boolean
+                        const: true
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '502':
+          $ref: '#/components/responses/Error502'
+
+  /auth/phone/otp-verifications:
+    post:
+      tags: [Auth]
+      operationId: verifyOtp
+      summary: Verify a phone OTP
+      description: |
+        Any authenticated role, self only. CSRF required. Wrong, expired, or
+        reused OTP returns 400 INVALID_OTP and the number stays unverified.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-09
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerifyRequest'
+      responses:
+        '200':
+          description: Phone verified.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [phoneVerified]
+                    properties:
+                      phoneVerified:
+                        type: boolean
+                        const: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: Read the authenticated profile
+      description: Any authenticated role, self only.
+      x-demo-scope: v1
+      x-requirement: FR-AC-05
+      responses:
+        '200':
+          description: The actor's profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403AccountDisabled'
+    patch:
+      tags: [Account]
+      operationId: updateMe
+      summary: Update the authenticated profile
+      description: |
+        Any authenticated role, self only. CSRF required. Changing `phone`
+        resets `phoneVerified` and requires a new OTP. Role, email, status,
+        and identifiers are not writable.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-05
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Csrf'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /trips:
+    get:
+      tags: [Trips]
+      operationId: searchTrips
+      summary: Search published future trips
+      description: |
+        Public. Returns only `published` trips with a future departure for the
+        requested origin, destination, and Asia/Dhaka calendar date. A date
+        with no trips returns 200 and an empty array. `seatsRemaining`
+        excludes expired holds, evaluated from `expiresAt` at read time.
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-TR-05
+      parameters:
+        - name: origin
+          in: query
+          required: true
+          description: Stored origin string; exact, case-insensitive match (assumption).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: destination
+          in: query
+          required: true
+          description: Stored destination string; exact, case-insensitive match (assumption).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: date
+          in: query
+          required: true
+          description: Bangladesh calendar date (Asia/Dhaka).
+          schema:
+            type: string
+            format: date
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Matching published trips, ordered by departure then id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicTripListResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /trips/{tripId}:
+    get:
+      tags: [Trips]
+      operationId: getPublicTrip
+      summary: Read a published trip
+      description: |
+        Public. Draft, past, and cancelled trips return 404 so they are
+        indistinguishable from missing trips. Expired holds count as available.
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-TR-07
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Published trip detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicTripDetailResponse'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /trips/{tripId}/seats:
+    get:
+      tags: [Availability]
+      operationId: getTripSeats
+      summary: Read the 100-seat availability map
+      description: |
+        Public, point-in-time snapshot ordered by seat number. Held seats
+        expose `holdExpiresAt` (timing only, never identity). The booking
+        endpoint is authoritative and may still return 409.
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-TR-07
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Seat map for a published trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeatMapResponse'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /bookings:
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Create a pending-payment booking and reserve seats
+      description: |
+        Authenticated passenger only. Creates one pending-payment booking with
+        a unique reference and atomically holds every selected seat, or none.
+        Total is computed server-side as trip fare × seat count; client prices
+        are rejected as unknown fields. Rate-limited and CAPTCHA-protected.
+
+        Conflicts: any seat held (`expiresAt > now`) or booked fails the whole
+        request with 409 SEAT_UNAVAILABLE. A trip with zero seats remaining
+        returns 409 SOLD_OUT.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v0
+      x-requirement: FR-BK-04
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Pending-payment booking created with seats held.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: SEAT_UNAVAILABLE or SOLD_OUT. No seats are held.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                seatUnavailable:
+                  value:
+                    error:
+                      code: SEAT_UNAVAILABLE
+                      message: One or more selected seats are no longer available.
+                      details:
+                        - field: seatNumbers
+                          code: unavailable
+                          message: Re-fetch the seat map and choose again.
+                      correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+                soldOut:
+                  value:
+                    error:
+                      code: SOLD_OUT
+                      message: This trip has no seats remaining.
+                      correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    get:
+      tags: [Bookings]
+      operationId: listMyBookings
+      summary: List the passenger's own bookings
+      description: |
+        Authenticated passenger, self only. Staff have no passenger booking
+        list; they read trip manifests.
+      x-demo-scope: v0
+      x-requirement: FR-BK-10
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: The passenger's bookings, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /bookings/{bookingId}:
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: Read one booking
+      description: |
+        Booking owner or Admin. Another passenger's booking returns 404, not
+        403 (SRS §1.4). Staff cannot read a booking directly.
+      x-demo-scope: v0
+      x-requirement: FR-BK-10
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      responses:
+        '200':
+          description: Booking detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /bookings/{bookingId}/ticket:
+    get:
+      tags: [Tickets]
+      operationId: getBookingTicket
+      summary: Read the demo ticket for a confirmed booking
+      description: |
+        Booking owner or Admin. One ticket per confirmed booking. Pending,
+        expired, failed, cancelled, and `paid_after_expiry` bookings have no
+        ticket and return 404 TICKET_NOT_AVAILABLE. The ticket is available in
+        the account regardless of email delivery.
+      x-demo-scope: v0
+      x-requirement: FR-TK-02
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      responses:
+        '200':
+          description: Demo ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /bookings/{bookingId}/payments:
+    get:
+      tags: [Payments]
+      operationId: listBookingPayments
+      summary: List payment attempts for a booking
+      description: |
+        Booking owner or Admin, read-only. Payment state changes only through
+        the PSP callback; no endpoint mutates a payment.
+      x-demo-scope: v1
+      x-requirement: FR-PY-08
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      responses:
+        '200':
+          description: Payment attempts, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPaymentsResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /bookings/{bookingId}/payment-sessions:
+    post:
+      tags: [Payments]
+      operationId: createPaymentSession
+      summary: Start an SSLCommerz sandbox checkout
+      description: |
+        Booking owner (passenger). CSRF required. Rate-limited.
+
+        `acceptedFinalSalePolicy` must be exactly `true`; this is the explicit
+        final-sale acknowledgment (FR-BK-09). Returns a hosted-checkout URL;
+        no card or wallet field is accepted or stored. A success here never
+        confirms a payment — only the signed PSP callback does.
+
+        An existing unexpired session is reused with 200 (assumption).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v0
+      x-requirement: FR-PY-01
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentSessionRequest'
+      responses:
+        '201':
+          description: New hosted-checkout session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSessionResponse'
+        '200':
+          description: An unexpired session already exists and is reused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSessionResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: HOLD_EXPIRED or INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                holdExpired:
+                  value:
+                    error:
+                      code: HOLD_EXPIRED
+                      message: The seat hold has expired. Start a new booking.
+                      correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+                invalidState:
+                  value:
+                    error:
+                      code: INVALID_STATE
+                      message: This booking cannot be paid.
+                      correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+
+  /payments:
+    get:
+      tags: [Payments]
+      operationId: listPayments
+      summary: Reconciliation list of payments
+      description: |
+        Staff see payments on bookings for trips they own; Admin sees all.
+        Passengers get 403 and use `/bookings/{bookingId}/payments`. A staff
+        `tripId` filter outside ownership returns 404. Read-only.
+      x-demo-scope: v1
+      x-requirement: FR-PY-08
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+        - name: tripId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: bookingId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Payments in scope, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /payments/sslcommerz/ipn:
+    post:
+      tags: [Payments]
+      operationId: handleSslcommerzIpn
+      summary: PSP server-to-server callback (authoritative)
+      description: |
+        Public endpoint authenticated by the PSP signature — no session, no
+        CSRF. Verify the signature before reading any payload value. Then
+        verify booking reference, amount, and BDT currency server-side.
+
+        Idempotent on the PSP transaction ID: duplicates return 200 `duplicate`
+        with no second transition, ticket, or email. A success after hold
+        expiry sets `paid_after_expiry`, flags the booking for Admin review,
+        never re-allocates a seat, and never issues an automatic refund.
+
+        Provider field names and the signature algorithm are unresolved pending
+        SSLCommerz sandbox verification. The body below is form-encoded and
+        provider-defined; semantic fields must be mapped in the adapter.
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-PY-03
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: true
+              description: |
+                Provider-defined payload. The adapter must extract the
+                signature, PSP transaction ID, merchant booking reference,
+                status, amount, currency, and payment method.
+      responses:
+        '200':
+          description: Callback handled, duplicated, ignored, or flagged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IpnAck'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401InvalidSignature'
+        '503':
+          $ref: '#/components/responses/Error503'
+
+  /payments/sslcommerz/return:
+    get:
+      tags: [Payments]
+      operationId: handleSslcommerzReturn
+      summary: Browser return URL from hosted checkout
+      description: |
+        Public redirect target. Never confirms a payment. Always redirects to
+        the web app's booking page, which re-reads authoritative booking state
+        until the signed callback arrives.
+      security: []
+      x-demo-scope: v0
+      x-requirement: FR-PY-01
+      responses:
+        '302':
+          description: Redirect to the web booking page.
+          headers:
+            Location:
+              description: Web app booking page URL.
+              schema:
+                type: string
+                format: uri
+        '503':
+          $ref: '#/components/responses/Error503'
+  /staff/trips:
+    get:
+      tags: [Staff]
+      operationId: listStaffTrips
+      summary: List the staff member's own trips
+      description: |
+        Staff only, scoped to `ownerStaffId = actor`. Includes drafts. Admin
+        uses `/admin/trips`. Booking counts match stored booking states.
+      x-demo-scope: v1
+      x-requirement: FR-ST-01
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TripStatus'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Owned trips, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+    post:
+      tags: [Staff]
+      operationId: createTrip
+      summary: Create a draft trip
+      description: |
+        Staff only. CSRF required. The creator becomes the owner. Seats are
+        materialized at publication, not creation. Initial status is `draft`
+        (assumption; FR-TR-01 leaves it unresolved).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-TR-01
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTripRequest'
+      responses:
+        '201':
+          description: Draft trip created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /staff/trips/{tripId}:
+    get:
+      tags: [Staff]
+      operationId: getStaffTrip
+      summary: Read an owned trip
+      description: |
+        Owning staff only. Another staff member's trip or an unknown id
+        returns 404 with no target data.
+      x-demo-scope: v1
+      x-requirement: FR-ST-03
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Owned trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+    patch:
+      tags: [Staff]
+      operationId: updateStaffTrip
+      summary: Edit an owned trip
+      description: |
+        Owning staff only. CSRF required. Status and owner are not writable
+        here. Editing must never change an existing booking's recorded total.
+
+        UD-08 (editing after bookings exist) is unresolved: this contract
+        rejects edits to a published trip that has confirmed bookings with
+        409 INVALID_STATE (assumption).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-TR-03
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTripRequest'
+      responses:
+        '200':
+          description: Updated trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled trip, or unresolved edit policy).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /staff/trips/{tripId}/publication:
+    post:
+      tags: [Staff]
+      operationId: publishStaffTrip
+      summary: Publish an owned trip
+      description: |
+        Owning staff only. CSRF required. Requires a future departure, a fare
+        above zero, distinct origin and destination, and exactly 100 distinct
+        seats numbered 1–100. Publishing an already published trip is
+        idempotent and returns 200.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-TR-04
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Published trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled trip).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+    delete:
+      tags: [Staff]
+      operationId: unpublishStaffTrip
+      summary: Unpublish an owned trip
+      description: |
+        Owning staff only. CSRF required. Returns the trip to draft and removes
+        it from search. Assumption: only allowed when no confirmed bookings
+        exist (UD-08 unresolved); otherwise 409.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-TR-04
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Draft trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled, or confirmed bookings exist).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /staff/trips/{tripId}/manifest:
+    get:
+      tags: [Staff]
+      operationId: getTripManifest
+      summary: Read the manifest for an owned trip
+      description: |
+        Owning staff only. Returns all 100 seats with passenger names, booking
+        references, booking status, and payment status. No other staff member's
+        data appears. Pagination/export is unresolved; all seats are returned.
+      x-demo-scope: v1
+      x-requirement: FR-ST-02
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Trip manifest.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManifestResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /staff/trips/{tripId}/cancellation-requests:
+    post:
+      tags: [Staff]
+      operationId: requestTripCancellation
+      summary: Request operational cancellation
+      description: |
+        Owning staff only. CSRF required. Creates a request record and makes no
+        trip state change. A duplicate pending request returns the same record
+        with 202 (idempotent). Admin executes the cancellation.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-ST-05
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationRequestInput'
+      responses:
+        '202':
+          description: Cancellation request recorded or already pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripCancellationRequestResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (trip already cancelled).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+  /admin/users:
+    get:
+      tags: [Admin]
+      operationId: listUsers
+      summary: List and search users
+      description: Admin only. Server-side search; no bulk export.
+      x-demo-scope: v1
+      x-requirement: FR-AD-01
+      parameters:
+        - name: role
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive name or email contains.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Users in scope, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/staff:
+    post:
+      tags: [Admin]
+      operationId: createStaff
+      summary: Create a staff account
+      description: |
+        Admin only. CSRF required. There is no public staff signup. An
+        invite-based alternative to `initialPassword` is unresolved; this
+        contract requires an initial password (assumption).
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AC-07
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffRequest'
+      responses:
+        '201':
+          description: Staff account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '409':
+          description: Email already registered (EMAIL_ALREADY_REGISTERED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /admin/users/{userId}:
+    get:
+      tags: [Admin]
+      operationId: getAdminUser
+      summary: Read any user
+      description: Admin only.
+      x-demo-scope: v1
+      x-requirement: FR-AD-01
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: User record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+    patch:
+      tags: [Admin]
+      operationId: updateAdminUser
+      summary: Update a user, role, or account status
+      description: |
+        Admin only. CSRF required. Audited. Deactivation blocks login and
+        protected requests immediately (assumption). Role changes take effect
+        on the next request (US-10); exposing role changes here is an
+        assumption that needs Product confirmation. Deactivating self or
+        removing the last active admin is rejected.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-01
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (self-deactivation or last active admin).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trips:
+    get:
+      tags: [Admin]
+      operationId: listAdminTrips
+      summary: List all trips
+      description: Admin only. Includes drafts and cancelled trips.
+      x-demo-scope: v1
+      x-requirement: FR-AD-02
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TripStatus'
+        - name: ownerStaffId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive train name or number contains.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: All trips, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trips/{tripId}:
+    get:
+      tags: [Admin]
+      operationId: getAdminTrip
+      summary: Read any trip
+      description: Admin only; no ownership restriction.
+      x-demo-scope: v1
+      x-requirement: FR-AD-02
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Trip record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+    patch:
+      tags: [Admin]
+      operationId: updateAdminTrip
+      summary: Edit any trip
+      description: |
+        Admin only. CSRF required. Audited. Owner is changed through the
+        owner-assignments endpoint, not here.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-02
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTripRequest'
+      responses:
+        '200':
+          description: Updated trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled trip).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trips/{tripId}/publication:
+    post:
+      tags: [Admin]
+      operationId: publishAdminTrip
+      summary: Publish any trip
+      description: Admin only. CSRF required. Same validation as the staff path.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-02
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Published trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled trip).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+    delete:
+      tags: [Admin]
+      operationId: unpublishAdminTrip
+      summary: Unpublish any trip
+      description: Admin only. CSRF required. Same rules as the staff path.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-02
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      responses:
+        '200':
+          description: Draft trip.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (cancelled, or confirmed bookings exist).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trips/{tripId}/cancellations:
+    post:
+      tags: [Admin]
+      operationId: cancelTrip
+      summary: Execute an operational trip cancellation
+      description: |
+        Admin only. CSRF required. Trip becomes cancelled and leaves search.
+        Confirmed bookings become `cancelled_by_admin` and each receives a
+        pending `operator_cancellation` refund record. Pending-payment bookings
+        expire and release seats with no refund record. Affected passengers are
+        emailed; email failure never rolls back the cancellation. No PSP refund
+        call is made. Idempotent: a repeat returns 200 with the same result.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-05
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationRequestInput'
+      responses:
+        '200':
+          description: Cancellation executed or already applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripCancellationResultResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trips/{tripId}/owner-assignments:
+    post:
+      tags: [Admin]
+      operationId: assignTripOwner
+      summary: Reassign the owning staff member
+      description: |
+        Admin only. CSRF required. Target must be an active staff account and
+        must differ from the current owner. Old owner loses access on the next
+        request; new owner gains it. Existing bookings are unchanged. Audited.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-ST-07
+      parameters:
+        - $ref: '#/components/parameters/TripIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerAssignmentRequest'
+      responses:
+        '200':
+          description: Trip with the new owner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (target is the current owner).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/trip-cancellation-requests:
+    get:
+      tags: [Admin]
+      operationId: listTripCancellationRequests
+      summary: List staff cancellation requests
+      description: Admin only, read-only. Approval is expressed by executing the cancellation.
+      x-demo-scope: v1
+      x-requirement: FR-ST-05
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CancellationRequestStatus'
+        - name: tripId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Requests, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationRequestListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/bookings:
+    get:
+      tags: [Admin]
+      operationId: listAdminBookings
+      summary: List and search all bookings
+      description: |
+        Admin only. Staff cannot obtain all-booking access; they read owned-trip
+        manifests. PII access logging and retention are unresolved.
+      x-demo-scope: v1
+      x-requirement: FR-AD-03
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+        - name: tripId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: passengerId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: q
+          in: query
+          required: false
+          description: Booking reference exact match.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: All bookings, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/refunds:
+    get:
+      tags: [Admin]
+      operationId: listRefunds
+      summary: List refund records
+      description: Admin only. Includes pending records created by trip cancellation.
+      x-demo-scope: v1
+      x-requirement: FR-AD-07
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RefundStatus'
+        - name: reasonCode
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RefundReasonCode'
+        - name: bookingId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Refund records, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+    post:
+      tags: [Admin]
+      operationId: createSystemFailureRefund
+      summary: Record a manual system_failure refund
+      description: |
+        Admin only. CSRF required. Used for `paid_after_expiry` and other
+        documented system failures. `operator_cancellation` is rejected here;
+        those pending records are completed through the recordings endpoint.
+        No PSP refund API is called. The refund is recorded directly as
+        `approved_and_recorded` and audited. Legal basis for `system_failure`
+        refunds is unresolved.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-07
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSystemFailureRefundRequest'
+      responses:
+        '201':
+          description: Refund recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRecordResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (a refund already exists for the booking).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+
+  /admin/refunds/{refundId}/recordings:
+    post:
+      tags: [Admin]
+      operationId: recordPendingRefund
+      summary: Approve and record a pending operator-cancellation refund
+      description: |
+        Admin only. CSRF required. The pending record must exist and be
+        `pending`. Amount is the full booking total from the pending record.
+        Credit requires explicit passenger opt-in; otherwise the refund goes to
+        the original payment method. Audited. No PSP refund call is made.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+      x-demo-scope: v1
+      x-requirement: FR-AD-07
+      parameters:
+        - $ref: '#/components/parameters/RefundIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPendingRefundRequest'
+      responses:
+        '201':
+          description: Refund approved and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRecordResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          description: INVALID_STATE (already recorded).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /admin/reports:
+    get:
+      tags: [Admin]
+      operationId: getReport
+      summary: Bookings, revenue, payment, and utilization report
+      description: |
+        Admin only. Should-have priority. Totals must reconcile to source
+        records. Date bounds, revenue definitions, and export are unresolved;
+        the field names here are proposals.
+      x-demo-scope: v1
+      x-requirement: FR-AD-04
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: tripId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+      responses:
+        '200':
+          description: Report for the requested range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+
+  /audit-entries:
+    get:
+      tags: [Audit]
+      operationId: listAuditEntries
+      summary: List append-only audit entries
+      description: |
+        Staff see only their own actions; Admin sees all. Passengers get 403.
+        Staff supplying another `actorId` gets 403. There is no create, update,
+        or delete endpoint.
+      x-demo-scope: v1
+      x-requirement: FR-AC-08
+      parameters:
+        - name: actorId
+          in: query
+          required: false
+          description: Admin only; staff queries are forced to self.
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: targetType
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 50
+        - name: targetId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-f0-9]{24}$'
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: Audit entries, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEntryListResponse'
+        '401':
+          $ref: '#/components/responses/Error401Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Error403Forbidden'
+        '422':
+          $ref: '#/components/responses/Error422'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: |
+        Server-side BetterAuth session cookie, `httpOnly`, `Secure`,
+        `SameSite=Lax`, 7-day lifetime (assumption). The exact cookie name is
+        provider-defined and must be verified against official BetterAuth
+        documentation before implementation.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: |
+        CSRF token required on every state-changing request except login,
+        registration, password-reset request/confirm, the PSP callback, and
+        the browser return redirect. Token issuance is a BetterAuth concern
+        and its route is unresolved.
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: 1-based page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      required: false
+      description: Items per page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    TripIdPath:
+      name: tripId
+      in: path
+      required: true
+      description: Trip identifier (MongoDB ObjectId hex).
+      schema:
+        type: string
+        pattern: '^[a-f0-9]{24}$'
+    BookingIdPath:
+      name: bookingId
+      in: path
+      required: true
+      description: Booking identifier (MongoDB ObjectId hex).
+      schema:
+        type: string
+        pattern: '^[a-f0-9]{24}$'
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      description: User identifier (MongoDB ObjectId hex).
+      schema:
+        type: string
+        pattern: '^[a-f0-9]{24}$'
+    RefundIdPath:
+      name: refundId
+      in: path
+      required: true
+      description: Refund record identifier (MongoDB ObjectId hex).
+      schema:
+        type: string
+        pattern: '^[a-f0-9]{24}$'
+
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+    CorrelationId:
+      description: Correlation identifier for the request and its audit trail.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+
+  responses:
+    Error400:
+      description: Malformed request, invalid token, invalid OTP, or invalid CAPTCHA.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            badRequest:
+              value:
+                error:
+                  code: BAD_REQUEST
+                  message: The request could not be processed.
+                  correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+            invalidToken:
+              value:
+                error:
+                  code: INVALID_TOKEN
+                  message: This link is invalid or has expired.
+                  correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+            invalidOtp:
+              value:
+                error:
+                  code: INVALID_OTP
+                  message: The verification code is incorrect or has expired.
+                  correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+            invalidCaptcha:
+              value:
+                error:
+                  code: INVALID_CAPTCHA
+                  message: The challenge could not be verified.
+                  correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+    Error401Unauthenticated:
+      description: No, expired, or invalid session (UNAUTHENTICATED).
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error401InvalidCredentials:
+      description: Invalid credentials (INVALID_CREDENTIALS). Never confirms account existence.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error401InvalidSignature:
+      description: PSP signature missing, malformed, or invalid (INVALID_SIGNATURE). No state change.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error403Forbidden:
+      description: Authenticated but not permitted (FORBIDDEN).
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error403AccountDisabled:
+      description: Account deactivated (ACCOUNT_DISABLED).
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error403Csrf:
+      description: CSRF token missing or invalid (CSRF_TOKEN_INVALID). Request not processed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error404:
+      description: Missing, unknown, or intentionally hidden resource (NOT_FOUND).
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error422:
+      description: |
+        Field, enum, range, or unknown-field violation (VALIDATION_FAILED).
+        `details` carries field-level codes; no internal details.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: The request contains invalid fields.
+              details:
+                - field: seatNumbers
+                  code: invalid
+                  message: Must contain between 1 and 100 seat numbers.
+              correlationId: 0192f3f1-8c3e-7a2b-9d4f-1b2c3d4e5f60
+    Error429:
+      description: Rate limit exceeded (RATE_LIMITED).
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error500:
+      description: Unexpected server failure (INTERNAL_ERROR). Correlation ID only.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error502:
+      description: Upstream provider failure (PROVIDER_ERROR). No false success.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Error503:
+      description: Dependency unavailable (SERVICE_UNAVAILABLE). Request not processed; retryable.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          maxLength: 100
+        code:
+          type: string
+          maxLength: 100
+        message:
+          type: string
+          maxLength: 300
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, correlationId]
+          properties:
+            code:
+              type: string
+              maxLength: 100
+              description: Stable machine-readable error code. See `docs/API.md` §14.
+            message:
+              type: string
+              maxLength: 300
+              description: Safe, generic message. The web app localizes by code.
+            details:
+              type: array
+              maxItems: 100
+              items:
+                $ref: '#/components/schemas/ErrorDetail'
+            correlationId:
+              type: string
+              minLength: 1
+              maxLength: 64
+
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, total, totalPages, hasNextPage]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+        hasNextPage:
+          type: boolean
+
+    Role:
+      type: string
+      enum: [passenger, staff, admin]
+
+    UserStatus:
+      type: string
+      enum: [active, deactivated]
+
+    Language:
+      type: string
+      enum: [en, bn]
+
+    TripStatus:
+      type: string
+      enum: [draft, published, cancelled]
+
+    BookingStatus:
+      type: string
+      description: |
+        Only the FR-BK-12 states. Any other transition is rejected with 409.
+      enum: [pending_payment, confirmed, expired, payment_failed, cancelled_by_admin, paid_after_expiry]
+
+    PaymentStatus:
+      type: string
+      description: Proposed vocabulary; canonical enum names are unresolved.
+      enum: [initiated, succeeded, failed, abandoned, mismatch_flagged]
+
+    PaymentMethod:
+      type: string
+      description: Reported by the PSP; enabled sandbox methods are unresolved.
+      enum: [bkash, nagad, card, unknown]
+
+    PaymentProvider:
+      type: string
+      enum: [sslcommerz]
+
+    PaymentMode:
+      type: string
+      description: Demo v0 is sandbox-only; live mode is not supported.
+      enum: [sandbox]
+
+    SeatStatus:
+      type: string
+      enum: [available, held, booked]
+
+    CancellationRequestStatus:
+      type: string
+      enum: [pending, executed]
+
+    RefundReasonCode:
+      type: string
+      enum: [operator_cancellation, system_failure]
+
+    RefundMethod:
+      type: string
+      enum: [original_payment_method, credit]
+
+    RefundStatus:
+      type: string
+      enum: [pending, approved_and_recorded]
+
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, name, email, role, emailVerified, phoneVerified, preferredLanguage, status, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          $ref: '#/components/schemas/Role'
+        emailVerified:
+          type: boolean
+        phone:
+          type: [string, 'null']
+          description: E.164. Present for self and admin views only.
+          maxLength: 20
+        phoneVerified:
+          type: boolean
+        preferredLanguage:
+          $ref: '#/components/schemas/Language'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UserResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/User'
+
+    UserListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SeatCounts:
+      type: object
+      additionalProperties: false
+      required: [total, available, held, booked]
+      properties:
+        total:
+          type: integer
+          const: 100
+        available:
+          type: integer
+          minimum: 0
+          maximum: 100
+        held:
+          type: integer
+          minimum: 0
+          maximum: 100
+        booked:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    BookingCounts:
+      type: object
+      additionalProperties: false
+      required: [total, confirmed, pendingPayment, cancelled, paidAfterExpiry]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        confirmed:
+          type: integer
+          minimum: 0
+        pendingPayment:
+          type: integer
+          minimum: 0
+        cancelled:
+          type: integer
+          minimum: 0
+        paidAfterExpiry:
+          type: integer
+          minimum: 0
+
+    TripSummaryRef:
+      type: object
+      additionalProperties: false
+      required: [id, trainName, trainNumber, origin, destination, departureAt, arrivalAt, farePaisa, currency]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        farePaisa:
+          type: integer
+          minimum: 1
+          description: Integer minor units (BDT paisa). Never floating point.
+        currency:
+          type: string
+          const: BDT
+
+    PublicTripSummary:
+      type: object
+      additionalProperties: false
+      required: [id, trainName, trainNumber, origin, destination, departureAt, arrivalAt, farePaisa, currency, seatsRemaining, soldOut]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        farePaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        seatsRemaining:
+          type: integer
+          minimum: 0
+          maximum: 100
+        soldOut:
+          type: boolean
+
+    PublicTripDetail:
+      type: object
+      additionalProperties: false
+      required: [id, trainName, trainNumber, origin, destination, departureAt, arrivalAt, farePaisa, currency, seatsRemaining, soldOut, seatCounts]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        farePaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        seatsRemaining:
+          type: integer
+          minimum: 0
+          maximum: 100
+        soldOut:
+          type: boolean
+        seatCounts:
+          $ref: '#/components/schemas/SeatCounts'
+
+    PublicTripListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicTripSummary'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PublicTripDetailResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/PublicTripDetail'
+
+    Trip:
+      type: object
+      additionalProperties: false
+      required: [id, trainName, trainNumber, origin, destination, departureAt, arrivalAt, farePaisa, currency, status, ownerStaffId, seatCounts, bookingCounts, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        farePaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        status:
+          $ref: '#/components/schemas/TripStatus'
+        ownerStaffId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        seatCounts:
+          $ref: '#/components/schemas/SeatCounts'
+        bookingCounts:
+          $ref: '#/components/schemas/BookingCounts'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TripResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Trip'
+
+    TripListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trip'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    Seat:
+      type: object
+      additionalProperties: false
+      required: [seatNumber, status]
+      properties:
+        seatNumber:
+          type: integer
+          minimum: 1
+          maximum: 100
+        status:
+          $ref: '#/components/schemas/SeatStatus'
+        holdExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Present only while status is `held`.
+
+    SeatMap:
+      type: object
+      additionalProperties: false
+      required: [tripId, seatCount, counts, seats, generatedAt]
+      properties:
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        seatCount:
+          type: integer
+          const: 100
+        counts:
+          $ref: '#/components/schemas/SeatCounts'
+        seats:
+          type: array
+          minItems: 100
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Seat'
+        generatedAt:
+          type: string
+          format: date-time
+
+    SeatMapResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/SeatMap'
+    PassengerSeatAssignment:
+      type: object
+      additionalProperties: false
+      required: [seatNumber, name]
+      properties:
+        seatNumber:
+          type: integer
+          minimum: 1
+          maximum: 100
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+
+    TicketSummary:
+      type: object
+      additionalProperties: false
+      required: [ticketCode, issuedAt]
+      properties:
+        ticketCode:
+          type: string
+          minLength: 1
+          maxLength: 100
+        issuedAt:
+          type: string
+          format: date-time
+
+    Booking:
+      type: object
+      additionalProperties: false
+      required: [id, bookingReference, passengerId, tripId, trip, seatNumbers, passengers, leadEmail, totalPaisa, currency, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingReference:
+          type: string
+          description: Unique server-generated reference; format is unresolved.
+          minLength: 1
+          maxLength: 64
+        passengerId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trip:
+          $ref: '#/components/schemas/TripSummaryRef'
+        seatNumbers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PassengerSeatAssignment'
+        leadEmail:
+          type: string
+          format: email
+          maxLength: 254
+        totalPaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        holdExpiresAt:
+          type: [string, 'null']
+          format: date-time
+        holdExpiresInSeconds:
+          type: [integer, 'null']
+          minimum: 0
+        ticketSummary:
+          oneOf:
+            - $ref: '#/components/schemas/TicketSummary'
+            - type: 'null'
+        paidAfterExpiryAt:
+          type: [string, 'null']
+          format: date-time
+        cancelledAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BookingResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Booking'
+
+    BookingListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [id, bookingId, bookingReference, tripId, provider, mode, amountPaisa, currency, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        mode:
+          $ref: '#/components/schemas/PaymentMode'
+        pspTransactionId:
+          type: [string, 'null']
+          description: PSP idempotency key. Unique when present.
+          maxLength: 200
+        amountPaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        method:
+          oneOf:
+            - $ref: '#/components/schemas/PaymentMethod'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PaymentListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    BookingPaymentsResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+
+    PaymentSession:
+      type: object
+      additionalProperties: false
+      required: [id, bookingId, provider, mode, redirectUrl, expiresAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        provider:
+          $ref: '#/components/schemas/PaymentProvider'
+        mode:
+          $ref: '#/components/schemas/PaymentMode'
+        redirectUrl:
+          type: string
+          format: uri
+          description: Hosted PSP checkout URL. No credentials are embedded.
+        expiresAt:
+          type: string
+          format: date-time
+
+    PaymentSessionResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/PaymentSession'
+
+    IpnAck:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [received, outcome]
+          properties:
+            received:
+              type: boolean
+              const: true
+            outcome:
+              type: string
+              enum: [processed, duplicate, ignored_unknown_booking, mismatch_flagged]
+
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [id, ticketCode, bookingId, bookingReference, tripId, trainName, trainNumber, origin, destination, departureAt, arrivalAt, seatNumbers, passengers, totalPaisa, currency, issuedAt, demoMarker]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        ticketCode:
+          type: string
+          minLength: 1
+          maxLength: 100
+        bookingId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        seatNumbers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PassengerSeatAssignment'
+        totalPaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        issuedAt:
+          type: string
+          format: date-time
+        upstreamTicketRef:
+          type: [string, 'null']
+          description: Optional future partner PNR. Never replaces the ticket code.
+          maxLength: 200
+        qrData:
+          type: [string, 'null']
+          description: Payload encoding unresolved; may be null.
+          maxLength: 4096
+        demoMarker:
+          type: string
+          const: "DEMO – NOT VALID FOR TRAVEL"
+
+    TicketResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Ticket'
+
+    ManifestSeat:
+      type: object
+      additionalProperties: false
+      required: [seatNumber, seatStatus]
+      properties:
+        seatNumber:
+          type: integer
+          minimum: 1
+          maximum: 100
+        seatStatus:
+          $ref: '#/components/schemas/SeatStatus'
+        bookingReference:
+          type: [string, 'null']
+          maxLength: 64
+        bookingStatus:
+          oneOf:
+            - $ref: '#/components/schemas/BookingStatus'
+            - type: 'null'
+        paymentStatus:
+          oneOf:
+            - $ref: '#/components/schemas/PaymentStatus'
+            - type: 'null'
+        passengerName:
+          type: [string, 'null']
+          maxLength: 120
+
+    TripManifest:
+      type: object
+      additionalProperties: false
+      required: [tripId, generatedAt, totals, seats]
+      properties:
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        generatedAt:
+          type: string
+          format: date-time
+        totals:
+          type: object
+          additionalProperties: false
+          required: [seatsTotal, seatsBooked, seatsHeld, seatsAvailable, confirmedBookings]
+          properties:
+            seatsTotal:
+              type: integer
+              const: 100
+            seatsBooked:
+              type: integer
+              minimum: 0
+              maximum: 100
+            seatsHeld:
+              type: integer
+              minimum: 0
+              maximum: 100
+            seatsAvailable:
+              type: integer
+              minimum: 0
+              maximum: 100
+            confirmedBookings:
+              type: integer
+              minimum: 0
+        seats:
+          type: array
+          minItems: 100
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ManifestSeat'
+
+    ManifestResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/TripManifest'
+
+    TripCancellationResult:
+      type: object
+      additionalProperties: false
+      required: [tripId, status, cancelledAt, confirmedBookingsCancelled, pendingRefundRecordsCreated, pendingBookingsExpired, passengersNotified]
+      properties:
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        status:
+          type: string
+          const: cancelled
+        cancelledAt:
+          type: string
+          format: date-time
+        confirmedBookingsCancelled:
+          type: integer
+          minimum: 0
+        pendingRefundRecordsCreated:
+          type: integer
+          minimum: 0
+        pendingBookingsExpired:
+          type: integer
+          minimum: 0
+        passengersNotified:
+          type: integer
+          minimum: 0
+
+    TripCancellationResultResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/TripCancellationResult'
+
+    TripCancellationRequest:
+      type: object
+      additionalProperties: false
+      required: [id, tripId, requestedByStaffId, status, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        requestedByStaffId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        reason:
+          type: [string, 'null']
+          maxLength: 500
+        status:
+          $ref: '#/components/schemas/CancellationRequestStatus'
+        createdAt:
+          type: string
+          format: date-time
+        executedAt:
+          type: [string, 'null']
+          format: date-time
+
+    TripCancellationRequestResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/TripCancellationRequest'
+
+    CancellationRequestListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TripCancellationRequest'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+    RefundRecord:
+      type: object
+      additionalProperties: false
+      required: [id, bookingId, paymentId, reasonCode, amountPaisa, currency, refundMethod, status, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        bookingId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        paymentId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        reasonCode:
+          $ref: '#/components/schemas/RefundReasonCode'
+        amountPaisa:
+          type: integer
+          minimum: 1
+        currency:
+          type: string
+          const: BDT
+        refundMethod:
+          $ref: '#/components/schemas/RefundMethod'
+        creditAcceptedByPassenger:
+          type: boolean
+          description: True only with recorded explicit passenger opt-in.
+        status:
+          $ref: '#/components/schemas/RefundStatus'
+        approverId:
+          type: [string, 'null']
+          pattern: '^[a-f0-9]{24}$'
+        note:
+          type: [string, 'null']
+          maxLength: 1000
+        auditEntryId:
+          type: [string, 'null']
+          pattern: '^[a-f0-9]{24}$'
+        recordedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    RefundRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/RefundRecord'
+
+    RefundListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundRecord'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, actorId, actorRole, action, targetType, targetId, outcome, correlationId, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        actorId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        actorRole:
+          $ref: '#/components/schemas/Role'
+        action:
+          type: string
+          minLength: 1
+          maxLength: 100
+        targetType:
+          type: string
+          minLength: 1
+          maxLength: 50
+        targetId:
+          type: string
+          maxLength: 100
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        correlationId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        createdAt:
+          type: string
+          format: date-time
+
+    AuditEntryListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    Report:
+      type: object
+      additionalProperties: false
+      required: [from, to, currency, bookings, revenue, payments, trips, utilization]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        currency:
+          type: string
+          const: BDT
+        bookings:
+          type: object
+          additionalProperties: false
+          required: [total, confirmed, pendingPayment, expired, paymentFailed, cancelledByAdmin, paidAfterExpiry]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            confirmed:
+              type: integer
+              minimum: 0
+            pendingPayment:
+              type: integer
+              minimum: 0
+            expired:
+              type: integer
+              minimum: 0
+            paymentFailed:
+              type: integer
+              minimum: 0
+            cancelledByAdmin:
+              type: integer
+              minimum: 0
+            paidAfterExpiry:
+              type: integer
+              minimum: 0
+        revenue:
+          type: object
+          additionalProperties: false
+          required: [grossPaisa, refundedPaisa]
+          properties:
+            grossPaisa:
+              type: integer
+              minimum: 0
+            refundedPaisa:
+              type: integer
+              minimum: 0
+        payments:
+          type: object
+          additionalProperties: false
+          required: [succeeded, failed, abandoned, mismatchFlagged]
+          properties:
+            succeeded:
+              type: integer
+              minimum: 0
+            failed:
+              type: integer
+              minimum: 0
+            abandoned:
+              type: integer
+              minimum: 0
+            mismatchFlagged:
+              type: integer
+              minimum: 0
+        trips:
+          type: object
+          additionalProperties: false
+          required: [published, cancelled]
+          properties:
+            published:
+              type: integer
+              minimum: 0
+            cancelled:
+              type: integer
+              minimum: 0
+        utilization:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [tripId, seatsBooked, seatsAvailable, utilizationPercent]
+            properties:
+              tripId:
+                type: string
+                pattern: '^[a-f0-9]{24}$'
+              seatsBooked:
+                type: integer
+                minimum: 0
+                maximum: 100
+              seatsAvailable:
+                type: integer
+                minimum: 0
+                maximum: 100
+              utilizationPercent:
+                type: number
+                minimum: 0
+                maximum: 100
+
+    ReportResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/Report'
+
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [status, version, uptimeSeconds]
+          properties:
+            status:
+              type: string
+              const: ok
+            version:
+              type: string
+              maxLength: 50
+            uptimeSeconds:
+              type: integer
+              minimum: 0
+
+    AcceptedResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [accepted]
+          properties:
+            accepted:
+              type: boolean
+              const: true
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Password policy is unresolved; 8 characters is the minimum.
+        preferredLanguage:
+          $ref: '#/components/schemas/Language'
+        captchaToken:
+          type: string
+          maxLength: 4096
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+        captchaToken:
+          type: string
+          maxLength: 4096
+
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [user, sessionExpiresAt]
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            sessionExpiresAt:
+              type: string
+              format: date-time
+
+    EmailVerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 16
+          maxLength: 512
+
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        captchaToken:
+          type: string
+          maxLength: 4096
+
+    PasswordResetConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [token, newPassword]
+      properties:
+        token:
+          type: string
+          minLength: 16
+          maxLength: 512
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Password policy is unresolved; 8 characters is the minimum.
+
+    PasswordChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    OtpChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+          description: Bangladesh number; normalized to E.164. Format rules unresolved.
+
+    OtpVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [phone, otp]
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+        otp:
+          type: string
+          minLength: 4
+          maxLength: 10
+          description: OTP length is unresolved.
+
+    UpdateMeRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        phone:
+          type: [string, 'null']
+          maxLength: 20
+        preferredLanguage:
+          $ref: '#/components/schemas/Language'
+
+    CreateStaffRequest:
+      type: object
+      additionalProperties: false
+      required: [name, email, initialPassword]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        initialPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Password policy is unresolved; 8 characters is the minimum.
+
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        phone:
+          type: [string, 'null']
+          maxLength: 20
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+
+    CreateTripRequest:
+      type: object
+      additionalProperties: false
+      required: [trainName, trainNumber, origin, destination, departureAt, arrivalAt, farePaisa]
+      properties:
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: Format is unresolved.
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+          description: UTC. Must be before arrivalAt.
+        arrivalAt:
+          type: string
+          format: date-time
+          description: UTC. Must be after departureAt.
+        farePaisa:
+          type: integer
+          minimum: 1
+          description: Integer BDT paisa per seat.
+
+    UpdateTripRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        trainName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        trainNumber:
+          type: string
+          minLength: 1
+          maxLength: 50
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 100
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 100
+        departureAt:
+          type: string
+          format: date-time
+        arrivalAt:
+          type: string
+          format: date-time
+        farePaisa:
+          type: integer
+          minimum: 1
+
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [tripId, seatNumbers, passengers, leadEmail]
+      properties:
+        tripId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        seatNumbers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+            maximum: 100
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Exactly one name per selected seat; seat numbers must match seatNumbers.
+          items:
+            $ref: '#/components/schemas/PassengerSeatAssignment'
+        leadEmail:
+          type: string
+          format: email
+          maxLength: 254
+        captchaToken:
+          type: string
+          maxLength: 4096
+
+    CreatePaymentSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [acceptedFinalSalePolicy]
+      properties:
+        acceptedFinalSalePolicy:
+          type: boolean
+          const: true
+          description: Explicit final-sale acknowledgment (FR-BK-09).
+        captchaToken:
+          type: string
+          maxLength: 4096
+
+    CancellationRequestInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+
+    CreateSystemFailureRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [bookingId, paymentId, reasonCode, amountPaisa, refundMethod]
+      properties:
+        bookingId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        paymentId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
+        reasonCode:
+          type: string
+          const: system_failure
+        amountPaisa:
+          type: integer
+          minimum: 1
+          description: Full payment amount only; partial refunds are unresolved.
+        refundMethod:
+          $ref: '#/components/schemas/RefundMethod'
+        creditAcceptedByPassenger:
+          type: boolean
+          description: Required true when refundMethod is credit.
+        note:
+          type: string
+          maxLength: 1000
+
+    RecordPendingRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [refundMethod]
+      properties:
+        refundMethod:
+          $ref: '#/components/schemas/RefundMethod'
+        creditAcceptedByPassenger:
+          type: boolean
+          description: Required true when refundMethod is credit.
+        note:
+          type: string
+          maxLength: 1000
+
+    OwnerAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [ownerStaffId]
+      properties:
+        ownerStaffId:
+          type: string
+          pattern: '^[a-f0-9]{24}$'
