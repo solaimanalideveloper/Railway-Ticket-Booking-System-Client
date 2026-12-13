@@ -623,7 +623,7 @@ Email verification is not in Demo v0; the pre-loaded passenger is already verifi
 | A21 | [ASSUMPTION] Basic rate-limiting and CAPTCHA thresholds can be tuned without blocking legitimate low-bandwidth users. |
 | A22 | A written ticket acceptance agreement with a supply partner is required before production launch. |
 | A23 | The supply agreement must define whether the partner reimburses RailwayX for operator-cancelled trips. |
-| A24 | The database is MongoDB accessed only through Mongoose. Seat integrity uses a unique index plus atomic conditional updates; multi-document transactions require a replica set in local development and deployment. Hold expiry is checked against `expires_at` at read/write time; a sweeper is cleanup only and TTL-index deletion is never relied on for seat release. Money is stored as integer minor units (paisa), never floating point. |
+| A24 | The database is MongoDB accessed only through Mongoose. Development and demo use an Atlas free cluster; read the connection URI from `MONGODB_URI`. [ASSUMPTION: verify transactions/replica-set support in official Atlas docs before use.] Seat integrity uses a unique index plus atomic conditional updates; multi-document transactions require a replica set. Hold expiry is checked against `expires_at` at read/write time; a sweeper is cleanup only and TTL-index deletion is never relied on for seat release. Money is stored as integer minor units (paisa), never floating point. |
 | A25 | Auth uses BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions (7-day lifetime [ASSUMPTION]) and CSRF protection on all state-changing requests. Password reset and password change revoke all existing sessions. Password hashing must use argon2id, scrypt or bcrypt; never plain or fast hashes. Web and API must share a parent domain or be proxied so cookies work. [ASSUMPTION: verify the BetterAuth MongoDB adapter, cookie sessions, and CSRF behavior against official docs before implementing.] |
 | A26 | Currency is BDT only. Trip times and search dates use Asia/Dhaka (UTC+6); persisted timestamps are UTC. A search date is a Bangladesh calendar date. |
 
@@ -643,15 +643,17 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 
 ### Demo v0 open items
 
-| ID | Item | Status |
+| ID / topic | Item | Status |
 |---|---|---|
-| UD-41 | Which payment methods (bKash, Nagad, card) are enabled on the SSLCommerz sandbox account. | `[UNRESOLVED]`; pending user verification of the sandbox account before Demo v0 payment testing. |
+| Seat storage | Per-seat documents vs seats in the Trip document. | `[UNRESOLVED]`; decide through a concurrency spike, the first task after the workspace scaffold. |
+| UD-41 | Which payment methods (bKash, Nagad, card) are enabled on the SSLCommerz sandbox account. | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Owner action: verify the enabled sandbox methods before payment testing. |
 
 ### Resolved in v0.5 (2026-12-13)
 
 | ID | Decision | Resolution | Date |
 |---|---|---|---|
 | UD-10 | Final seat-hold duration | **10 minutes.** Pending-payment bookings hold selected seats for 10 minutes; expiry is evaluated from `expires_at` at read/write time, not by TTL deletion. | 2026-12-13 |
+| UD-36 | MongoDB hosting for development and demo | **MongoDB Atlas free cluster**, configured through `MONGODB_URI`. [ASSUMPTION: verify transactions/replica-set support in official Atlas docs before use.] | 2026-12-13 |
 
 ### Resolved in v0.4 (2026-12-11)
 
@@ -704,7 +706,6 @@ The following are deferred and do not block the MVP build:
 - **UD-31:** Are Staff RailwayX employees or partner operator staff?
 - **UD-33:** Do operators need team accounts and shared trips? (Organization-level ownership follow-up.)
 - **UD-34:** Rescheduling after an operational cancellation.
-- **UD-36:** MongoDB hosting for development and demo: Atlas vs local replica set. Multi-document transactions require a replica set.
 - **UD-39:** Email verification policy for Demo v1: whether required before booking, token lifetime, and resend limits.
 - **UD-40:** Support contact and support UI for Demo v1.
 

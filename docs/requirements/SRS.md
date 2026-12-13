@@ -487,10 +487,8 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | ID | Ambiguity | Affected requirements | Needed by |
 |---|---|---|---|
 | SRS-U-01 | Staff identity: RailwayX employees or partner staff? | Role matrix, FR-ST-* | Before implementation |
-| SRS-U-03 | API response envelope, error codes, and exact error copy | All FRs | Before API contract |
 | SRS-U-04 | OTP length, TTL, attempt cap, resend window, provider, fallback | FR-AC-09, NFR-18 | Before OTP work |
 | SRS-U-05 | Rate-limit thresholds/windows and CAPTCHA provider/actions | FR-AC-11, FR-AC-12 | Before abuse-control work |
-| SRS-U-07 | Booking reference format and ticket QR payload | FR-BK-05, FR-TK-02 | Before booking/ticket work |
 | SRS-U-11 | Credit-choice capture, refund timeline, and legal basis for `system_failure` refunds | FR-AD-07, FR-AD-08, EX-05 | Before refund work |
 | SRS-U-12 | Report definitions, date range, and export | FR-AD-04 | Before reporting work |
 | SRS-U-13 | Email retry schedule, bounce handling, and exact legal copy | FR-TK-03, FR-TK-06, NFR-14 | Before email work |
@@ -498,13 +496,11 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | SRS-U-15 | PII retention/deletion, audit retention, and privileged-action list | NFR-07, FR-AC-08, FR-AD-06 | Before launch |
 | SRS-U-16 | Partner reimbursement for operator-cancelled trips (UD-32) | FR-AD-05, FR-AD-08 | Before production launch |
 | SRS-U-17 | Whether unverified phone may book (UD-24) | FR-AC-09, US-16 | Before booking work |
-| SRS-U-18 | Deployment topology and email provider (UD-13, UD-14) | NFR-02, NFR-08, NFR-15 | Before implementation |
+| SRS-U-18 | Deployment topology and email provider (UD-13, UD-14) | NFR-02, NFR-08, NFR-15 | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Resolve before deployment/email work. |
 | SRS-U-19 | Production PSP selection and merchant eligibility (UD-30); Demo v0 uses SSLCommerz sandbox | FR-PY-01, FR-PY-11 | Before production payments |
-| SRS-U-20 | MongoDB hosting for development and demo: Atlas vs local replica set; transactions require a replica set (UD-36) | NFR-03, NFR-04, NFR-08 | Before implementation |
-| SRS-U-21 | Residual auth details: password policy/length, auto-login after registration, exact copy, and concurrent-session policy | FR-AC-01, FR-AC-03 | Before auth implementation |
 | SRS-U-22 | Email verification policy for Demo v1: required before booking, token TTL, and resend limits (UD-39) | FR-AC-02 | Before Demo v1 email verification |
 | SRS-U-23 | Support contact and support UI for Demo v1 (UD-40); no support UI in Demo v0 | None yet in Demo v0 | Before Demo v1 support work |
-| SRS-U-24 | Payment methods enabled on the SSLCommerz sandbox account (UD-41); pending user verification | FR-PY-01, FR-PY-02 | Before Demo v0 payment testing |
+| SRS-U-24 | Payment methods enabled on the SSLCommerz sandbox account (UD-41); pending user verification | FR-PY-01, FR-PY-02 | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Owner action: verify enabled methods before payment testing. |
 | SRS-U-25 | Whether Admin can create or amend bookings manually (UD-22); Staff cannot | Role matrix, FR-BK-* | Before Admin booking work |
 
 ### Resolved on 2026-12-13
@@ -512,6 +508,10 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | ID | Resolution |
 |---|---|
 | SRS-U-06 | Final seat-hold duration is **10 minutes** (`PROJECT.md` v0.5, A10/UD-10). Expiry is evaluated from `expires_at` at read/write time; TTL cleanup is not correctness. |
+| SRS-U-03 | Use `docs/API.md` and `docs/openapi.yaml` as the API contract for response envelopes, error codes, and exact error copy. |
+| SRS-U-07 | Booking reference is a random 8-character uppercase code. Demo v0 shows the ticket code only; QR payload is deferred to Demo v1. |
+| SRS-U-20 | Development and demo use a MongoDB Atlas free cluster; read the URI from `MONGODB_URI`. [ASSUMPTION: verify transactions/replica-set support in official Atlas docs before use.] |
+| SRS-U-21 | Minimum password length is 8; concurrent sessions are allowed; registration does not auto-login. Demo v0 has no registration. |
 
 ### Resolved on 2026-12-11
 
