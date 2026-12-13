@@ -645,7 +645,7 @@ The demo MVP can proceed. Production launch is blocked until these items are clo
 
 | ID / topic | Item | Status |
 |---|---|---|
-| Seat storage | Per-seat documents vs seats in the Trip document. | `[UNRESOLVED]`; decide through a concurrency spike, the first task after the workspace scaffold. |
+| Seat storage | Per-seat documents vs seats in the Trip document. | `[UNRESOLVED]`; the storage choice remains open and will be decided through a concurrency spike, the first task after the workspace scaffold. |
 | UD-41 | Which payment methods (bKash, Nagad, card) are enabled on the SSLCommerz sandbox account. | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Owner action: verify the enabled sandbox methods before payment testing. |
 
 ### Resolved in v0.5 (2026-12-13)

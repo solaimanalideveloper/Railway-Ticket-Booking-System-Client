@@ -496,9 +496,9 @@ Demo v0 = **Y** for the 30 requirement IDs listed in `docs/PROJECT.md` §5.1; al
 | SRS-U-15 | PII retention/deletion, audit retention, and privileged-action list | NFR-07, FR-AC-08, FR-AD-06 | Before launch |
 | SRS-U-16 | Partner reimbursement for operator-cancelled trips (UD-32) | FR-AD-05, FR-AD-08 | Before production launch |
 | SRS-U-17 | Whether unverified phone may book (UD-24) | FR-AC-09, US-16 | Before booking work |
-| SRS-U-18 | Deployment topology and email provider (UD-13, UD-14) | NFR-02, NFR-08, NFR-15 | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Resolve before deployment/email work. |
+| SRS-U-18 | Deployment topology and email provider (UD-13, UD-14) | NFR-02, NFR-08, NFR-15 | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Resolve before deployment work; the email provider is Demo v1 scope. |
 | SRS-U-19 | Production PSP selection and merchant eligibility (UD-30); Demo v0 uses SSLCommerz sandbox | FR-PY-01, FR-PY-11 | Before production payments |
-| SRS-U-22 | Email verification policy for Demo v1: required before booking, token TTL, and resend limits (UD-39) | FR-AC-02 | Before Demo v1 email verification |
+| SRS-U-22 | Email verification policy for Demo v1: required before booking, token TTL, and resend limits (UD-39) | FR-AC-02 | Demo v1 only; not blocking the Demo v0 scaffold. |
 | SRS-U-23 | Support contact and support UI for Demo v1 (UD-40); no support UI in Demo v0 | None yet in Demo v0 | Before Demo v1 support work |
 | SRS-U-24 | Payment methods enabled on the SSLCommerz sandbox account (UD-41); pending user verification | FR-PY-01, FR-PY-02 | `[UNRESOLVED]`; not blocking the Demo v0 scaffold. Owner action: verify enabled methods before payment testing. |
 | SRS-U-25 | Whether Admin can create or amend bookings manually (UD-22); Staff cannot | Role matrix, FR-BK-* | Before Admin booking work |
