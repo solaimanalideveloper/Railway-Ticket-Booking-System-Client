@@ -1,7 +1,7 @@
 # RailwayX Database Design — Demo v0
 
-Version: 0.1  
-Date: 2026-12-11  
+Version: 0.2  
+Date: 2026-12-13  
 Status: Draft
 
 Subordinate to [PROJECT.md](./PROJECT.md), [SRS.md](./requirements/SRS.md), and [ARCHITECTURE.md](./ARCHITECTURE.md). On conflict, those documents win.
@@ -14,11 +14,11 @@ This logical model covers the Demo v0 slice and records relationships, identifie
 
 ## 2. Logical entities and fields
 
-All records have MongoDB `_id` primary keys. `ObjectId` is the proposed reference representation; confirm the BetterAuth adapter's user identifier type before implementation **[UNRESOLVED]**. Persist timestamps in UTC. Money is integer paisa (BDT).
+All records have MongoDB `_id` primary keys. BetterAuth owns the `user`, `session`, `account`, and `verification` collections; its MongoDB adapter stores `_id` as a BSON `ObjectId` by default and returns the same value to clients as a 24-character hex string. RailwayX domain documents reference `user._id` as an `ObjectId` (see §2.1). Persist timestamps in UTC. Money is integer paisa (BDT).
 
 | Entity / collection concept | Fields required by documented behavior |
 |---|---|
-| **User** | `_id`, `name`, `email`, `role` (`passenger`, `staff`, `admin`). Authentication credentials/session representation is managed by BetterAuth; exact mapping is **[UNRESOLVED]**. Demo v0 passenger is preloaded and verified. |
+| **User** | BetterAuth `user` collection: `_id`, `name`, `email`, `emailVerified`, `image` (optional), `createdAt`, `updatedAt`, plus the RailwayX `role` additional field (`passenger`, `staff`, `admin`). Credentials and sessions live in the BetterAuth collections in §2.1. Demo v0 passenger is preloaded and verified. |
 | **Trip** | `_id`, `trainName`, `trainNumber`, `origin`, `destination`, `departureAt`, `arrivalAt`, `farePaisa`, `ownerStaffId`, `status` (`draft`, `published`, `cancelled`). Origin/destination representation is **[UNRESOLVED]**. |
 | **Seat allocation** | Logical seat number 1–100 per Trip; availability is available, held, or booked. Persistence is one of the two alternatives in §5 and remains **[UNRESOLVED]**. |
 | **Booking** | `_id`, unique `bookingReference`, `passengerId`, `tripId`, selected seat numbers, one passenger name per seat, `leadEmail`, server-calculated `totalPaisa`, `status`, timestamps. Booking statuses follow FR-BK-12. |
@@ -30,9 +30,31 @@ All records have MongoDB `_id` primary keys. `ObjectId` is the proposed referenc
 
 `Trip` has exactly one `ownerStaffId`; Staff can access only owned trips and related resources. Passenger-owned Booking references do not grant trust to client-supplied IDs.
 
+### 2.1 BetterAuth-managed collections
+
+Verified on 2026-12-13 against the Better Auth v1.7 documentation and the `@better-auth/mongo-adapter` source. Collection names are the adapter defaults; `usePlural` is not enabled. BetterAuth owns these collections and their writes.
+
+| Collection | Purpose | Logical fields | Indexes the adapter creates |
+|---|---|---|---|
+| `user` | Passenger, Staff, and Admin identity | `_id`, `name`, `email`, `emailVerified`, `image` (optional), `createdAt`, `updatedAt`, `role` | Unique `email` |
+| `session` | Server-side cookie sessions | `_id`, `userId` (→ `user._id`), `token`, `expiresAt`, `ipAddress` (optional), `userAgent` (optional), `createdAt`, `updatedAt` | Unique `token`; index `userId` |
+| `account` | One authentication method per user | `_id`, `userId` (→ `user._id`), `accountId`, `providerId`, `password` (optional; credential accounts only), OAuth token fields (optional), `createdAt`, `updatedAt` | Index `userId` |
+| `verification` | Email verification, password reset, and OTP challenges | `_id`, `identifier`, `value`, `expiresAt`, `createdAt`, `updatedAt` | Index `identifier` |
+
+- **Identifier mapping.** The adapter maps BetterAuth's logical `id` to Mongo `_id` and back. Default storage is a BSON `ObjectId`; the API/response representation is the same value as a hex string. Do not enable `generateId: "uuid"` or `"serial"` unless the whole data model changes, because RailwayX references would no longer be Mongoose `ObjectId` values. `MongoDBAdapterConfig` custom ID generation likewise changes the stored type.
+- **Role.** `role` is a BetterAuth `user.additionalFields` entry with the enum `passenger | staff | admin`, default `passenger`, and `input: false`. Only server-side Admin code may change it; registration and profile input must never accept a client-supplied role. This is the persistence half of the authorization rule in `AGENTS.md` §7.
+- **Password.** For `providerId: "credential"`, `account.password` stores a one-way hash, never plaintext. The hash must be argon2id, scrypt, or bcrypt (`AGENTS.md` §7); the exact BetterAuth hash configuration must be verified before implementation.
+- **Sessions.** A session is valid only while `session.expiresAt > now`. The seven-day lifetime is an assumption (`ADR-0003`). Password change and password reset must revoke every session document for the user, including the caller's (`C-20`); MongoDB has no cascade delete, so the application must delete or revoke the affected `session` documents.
+- **Deletion.** Deleting a `user` document does not delete its `session` or `account` documents. Any user-deletion path must remove or revoke them explicitly.
+- **Indexes.** The adapter starts building its indexes when the adapter is created and does not wait for them. If duplicates already exist, the unique build fails and uniqueness is not enforced until they are resolved; the adapter logs the failure and retries on restart. These indexes are separate from the domain indexes in §4 and must be reviewed like any other.
+- **Transactions.** Passing the `MongoClient` to `mongodbAdapter(db, { client })` enables adapter transactions; this needs a replica set or sharded cluster. Without `client`, a failed multi-step write can leave earlier writes applied. This matches the replica-set requirement in §6.
+- **Version floor.** The adapter requires MongoDB 4.2 or later because it uses update pipelines for atomic counters.
+- **No schema migration.** MongoDB does not use BetterAuth's SQL/Prisma migration path. The core collections must exist and must not be renamed or dropped; whether BetterAuth's runtime schema validation applies to the MongoDB adapter must be confirmed during implementation. A Mongoose model may read the `user` collection for role lookups, but all authentication writes stay with BetterAuth.
+
 ## 3. Relationships and keys
 
 - **Trip → seats:** each Trip has exactly 100 distinct seat numbers, 1–100. Whether represented as separate allocation documents or embedded values is **[UNRESOLVED]**.
+- **User → Session/Account:** one User may have multiple Sessions and authentication Accounts; both reference `user._id`. They are managed by BetterAuth (§2.1).
 - **User → Booking:** one Passenger may have multiple Bookings; each Booking references one Passenger.
 - **Trip → Booking:** a Trip may have multiple Bookings; each Booking references one Trip.
 - **Booking → SeatHold:** a pending-payment Booking holds its selected seats temporarily; hold expiry is evaluated from `expiresAt`.
@@ -45,6 +67,8 @@ All records have MongoDB `_id` primary keys. `ObjectId` is the proposed referenc
 
 ```mermaid
 erDiagram
+    USER ||--o{ SESSION : authenticates
+    USER ||--o{ ACCOUNT : links
     USER ||--o{ TRIP : owns_as_staff
     USER ||--o{ BOOKING : places_as_passenger
     TRIP ||--o{ BOOKING : has
@@ -65,7 +89,8 @@ MongoDB/Mongoose validators and indexes implement these rules; they do not imply
 
 | Requirement | Constraint / index |
 |---|---|
-| Exactly three roles | User role enum validation: `passenger`, `staff`, `admin`. |
+| Exactly three roles | User role enum validation: `passenger`, `staff`, `admin`; the field is server-owned and never accepted from client input. |
+| Authentication collections | BetterAuth adapter-managed unique indexes on `user.email` and `session.token`, plus indexes on `session.userId`, `account.userId`, and `verification.identifier` (`§2.1`). Resolve existing duplicates before relying on uniqueness. |
 | Trip seat inventory | Validate exactly 100 distinct seat numbers 1–100 before publication — **FR-TR-02**. Seat-creation timing is **[UNRESOLVED]**. |
 | Single fare and booking total | Integer paisa; reject floating-point money. Booking total is computed server-side as trip fare × selected seat count — **FR-BK-03, C-17**. |
 | Unique seat allocation (separate-document option) | Unique compound index `{ tripId: 1, seatNumber: 1 }`; one current allocation per Trip-seat pair. |
@@ -118,7 +143,8 @@ Not applicable: Prisma is not the selected ORM, and the approved project uses Mo
 ## 9. Migration and rollout considerations
 
 - Treat Mongoose schema and index changes as reviewed data migrations even though MongoDB does not use Prisma/SQL migration files.
-- Before creating unique indexes, inspect existing records for duplicate email, booking reference, ticket code, PSP transaction ID, and `(tripId, seatNumber)` values; resolve conflicts before index build.
+- Before creating unique indexes, inspect existing records for duplicate email, booking reference, ticket code, PSP transaction ID, and `(tripId, seatNumber)` values; resolve conflicts before index build. This includes BetterAuth's `user.email` and `session.token` unique indexes.
+- Treat BetterAuth's adapter-created indexes as part of the reviewed index set. Do not drop or rename them to make a domain index fit; equivalent indexes are accepted, conflicting ones are not.
 - Deploy additive-compatible application changes first where possible; backfill/reconcile existing data before enforcing new required fields or unique indexes.
 - For a seat-storage choice, benchmark and run concurrency tests before implementation. If changing representation later, plan a verified backfill and cutover with both representations reconciled; exact strategy is **[UNRESOLVED]**.
 - Confirm replica-set availability before relying on multi-document transactions. Test rollback and failure recovery.

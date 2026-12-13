@@ -116,7 +116,7 @@ MongoDB access is through Mongoose only. Seat allocation uses a unique index plu
 - Authenticate and authorize in the API before domain logic. The browser never supplies trusted user IDs, roles, prices, ownership, or seat status.
 - Roles remain `passenger`, `staff`, and `admin`; deny by default. Staff access is restricted to owned trips and related resources.
 - Password reset/change revoke all sessions. Password hashing must be argon2id, scrypt, or bcrypt.
-- BetterAuth MongoDB adapter, cookie behavior, CSRF behavior, and whether the auth handler is mounted in Express or another server boundary must be verified against official docs before implementation. **[UNRESOLVED]**
+- BetterAuth MongoDB adapter persistence was verified on 2026-12-13: core collections, `ObjectId` ID mapping, adapter-created indexes, and transaction requirements are recorded in [`DATABASE.md`](./DATABASE.md) §2.1. Cookie behavior, CSRF behavior, and whether the auth handler is mounted in Express or another server boundary remain **[UNRESOLVED]** and must be verified against official docs before implementation.
 
 ## 6. Errors, logging, and scalability
 

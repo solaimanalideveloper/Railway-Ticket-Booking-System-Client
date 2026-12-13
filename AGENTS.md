@@ -29,7 +29,7 @@ DATABASE.md/ARCHITECTURE.md/API.md > AGENTS.md. Stop and ask.
 - **Database:** MongoDB
 - **ODM:** Mongoose
 - **Shared package:** `packages/shared` for types, schemas, constants, and pure utilities
-- **Auth:** BetterAuth [ASSUMPTION: verify the MongoDB adapter, cookie sessions, and CSRF behavior against official docs]
+- **Auth:** BetterAuth. The MongoDB adapter's persistence is verified in `docs/DATABASE.md` §2.1; cookie sessions and CSRF behavior remain [ASSUMPTION: verify against official docs before implementation].
 
 Do not add a framework, database, ODM, queue, cache, auth provider, payment provider, or deployment platform without an approved decision.
 
