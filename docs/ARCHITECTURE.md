@@ -4,7 +4,7 @@ Version: 0.1
 Date: 2026-12-11  
 Status: Draft
 
-Subordinate to [PROJECT.md](./PROJECT.md) and [SRS.md](./requirements/SRS.md). If this document conflicts with them, those documents win.
+Subordinate to [PROJECT.md](./PROJECT.md) and [SRS.md](./requirements/SRS.md). If this document conflicts with them, those documents win. Security controls, threat analysis, and the test strategy are in [QUALITY.md](./QUALITY.md).
 
 ## 1. Architecture overview
 

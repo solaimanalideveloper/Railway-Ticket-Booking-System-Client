@@ -14,6 +14,7 @@ Where to look (read only what the task needs, never whole files):
 - Components, deployment, boundaries: docs/ARCHITECTURE.md
 - API contract: docs/API.md (human summary). docs/openapi.yaml is
   large: use grep for the one path you need, never read it whole.
+- Security, threat model, and test strategy: docs/QUALITY.md
 - Past decisions: docs/adr/ (read only the ADR that matches the task)
 Source of truth order on conflict: PROJECT.md > SRS.md > DOMAIN.md >
 DATABASE.md/ARCHITECTURE.md/API.md > AGENTS.md. Stop and ask.
