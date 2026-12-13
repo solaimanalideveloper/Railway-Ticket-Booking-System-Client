@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: RailwayX API
-  version: 0.1.0-draft
+  version: 0.2.0-draft
   summary: REST contract between the RailwayX web app and API (demo only)
   description: |
     Proposed HTTP contract for RailwayX. Subordinate to `docs/PROJECT.md` and
@@ -640,8 +640,9 @@ paths:
       description: |
         Authenticated passenger only. Creates one pending-payment booking with
         a unique reference and atomically holds every selected seat, or none.
-        Total is computed server-side as trip fare × seat count; client prices
-        are rejected as unknown fields. Rate-limited and CAPTCHA-protected.
+        Holds expire 10 minutes after creation (UD-10). Total is computed
+        server-side as trip fare × seat count; client prices are rejected as
+        unknown fields. Rate-limited and CAPTCHA-protected.
 
         Conflicts: any seat held (`expiresAt > now`) or booked fails the whole
         request with 409 SEAT_UNAVAILABLE. A trip with zero seats remaining

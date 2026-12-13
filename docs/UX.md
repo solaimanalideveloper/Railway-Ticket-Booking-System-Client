@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | **Draft for approval** |
-| Version | 0.1 |
+| Version | 0.2 |
 | Date | 2026-12-13 |
 | Scope | Demo v0 and Demo v1 UI surfaces; production is out of scope |
 | Subordinate to | [`PROJECT.md`](./PROJECT.md), [`requirements/SRS.md`](./requirements/SRS.md), [`API.md`](./API.md) |
@@ -604,7 +604,7 @@ Step 1 Seats  ✓   Step 2 Details  ●   Step 3 Payment  ○
 ```text
 Checkout shell · Sandbox badge
 ┌──────────────────────────────────────────────────────────────┐
-│ Complete payment                                36:42 left    │
+│ Complete payment                                09:42 left    │
 │ Booking RX-… · 2 seats · ৳2,500                               │
 │                                                              │
 │ [ ] I understand this is a final sale and this demo ticket   │
@@ -2056,7 +2056,6 @@ This is a design trace, not a replacement for the SRS traceability section.
 | `UD-21` | Must email be verified before booking? | P-04/P-11 | Not enforced in UI until decided; show verification prompt if API rejects |
 | `UD-41` | Which sandbox payment methods are enabled? | P-05 | No method selector; hosted PSP decides |
 | Station master | How are origin/destination represented? | P-01 search | Free-text exact match; no invented dropdown |
-| Hold duration | Exact hold length? | P-04/P-05 | API assumption is 15 minutes (900 s); UI reads `holdExpiresAt` |
 | Booking reference format | Length/charset? | Everywhere | Display as returned; never parse it |
 | BetterAuth cookie/CSRF | Exact cookie name and token route? | All auth/mutations | Placeholder cookie name; token issuance unresolved |
 | Session lifetime | 7 days assumed | Auth pages | Read expiry from login response; no hard-coded promise |
@@ -2077,6 +2076,8 @@ This is a design trace, not a replacement for the SRS traceability section.
 | Bottom navigation | Bottom nav vs drawer? | P-01/P-02/P-07/P-08 | Bottom nav assumption |
 | Polling intervals | Seat 30 s, payment 5 s/90 s? | P-03/P-06 | Assumptions; stop when hidden/terminal |
 | PDF/export | Is a generated PDF required? | P-09/A-13 | Browser print only; no PDF contract |
+
+**Resolved 2026-12-13:** the seat hold is fixed at **10 minutes** (`PROJECT.md` v0.5, UD-10/SRS-U-06). The UI reads `holdExpiresAt`; no pay-first/refund-on-seat-conflict flow is introduced. A late payment after expiry remains `paid_after_expiry`, requires Admin review, and never triggers an automatic refund.
 
 ### 21.2 Design assumptions introduced here
 

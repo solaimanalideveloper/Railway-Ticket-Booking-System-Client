@@ -951,7 +951,7 @@ The YAML is authoritative for payload shape and constraints; this document is au
 
 | Item | Value | Status |
 |---|---|---|
-| Hold duration | 15 minutes | proposed (`A10`, `SRS-U-06`) |
+| Hold duration | 10 minutes | approved 2026-12-13 (`A10`, `UD-10`) |
 | Session lifetime | 7 days | assumption (`C-19`) |
 | Page size default / max | 20 / 100 | proposal |
 | New trip initial status | `draft` | assumption (`FR-TR-01`) |
@@ -971,7 +971,6 @@ This contract resolves `SRS-U-03` (envelope, error codes) as a proposal. The fol
 | `SRS-U-03` | **Proposed resolution:** envelope §1.7, errors §1.8/§14. Needs Product/Engineering/QA approval. | All | Product |
 | `SRS-U-04` | OTP length, TTL, attempt cap, resend window, provider | §5.9, §5.10 | Product |
 | `SRS-U-05` | Rate-limit thresholds, CAPTCHA provider and protected actions | §1.11, registration/login/booking/payment | Product |
-| `SRS-U-06` | Final seat-hold duration | `POST /bookings` | Product |
 | `SRS-U-07` | Booking reference format, ticket QR payload | §8.2, §10 | Engineering |
 | `SRS-U-11` | Credit-choice capture, refund timeline, `system_failure` legal basis | §12.14, §12.15 | Legal/Product |
 | `SRS-U-12` | Report definitions, date range, export | §12.16 | Product |
@@ -986,6 +985,8 @@ This contract resolves `SRS-U-03` (envelope, error codes) as a proposal. The fol
 | — | Password delivery for Admin-created staff | §12.2 | Product |
 | — | Role-change policy through `PATCH /admin/users/{userId}` | §12.4 | Product |
 | — | Email/ticket notification copy and retry schedule | §9.3, §12.9 | Product |
+
+**Resolved 2026-12-13:** `SRS-U-06` — the seat hold is fixed at **10 minutes** (`PROJECT.md` v0.5, A10/UD-10). No pay-first/refund-on-seat-conflict flow is introduced; a late payment after expiry remains `paid_after_expiry`, requires Admin review, and never triggers an automatic refund.
 
 ---
 
