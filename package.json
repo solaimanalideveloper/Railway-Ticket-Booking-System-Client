@@ -3,14 +3,15 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
- "workspaces": [
-  "api",
-  "packages/*",
-  "web"
-],
+  "workspaces": [
+    "api",
+    "packages/*",
+    "web"
+  ],
   "scripts": {
-    "dev": "npm run dev --workspace apps/api",
+    "dev:api": "npm run dev --workspace @railwayx/api",
     "dev:web": "npm run dev --workspace @railwayx/web",
+    "build:api": "npm run build --workspace @railwayx/api",
     "build:web": "npm run build --workspace @railwayx/web",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
