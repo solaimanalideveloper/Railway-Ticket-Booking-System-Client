@@ -44,20 +44,20 @@ Covers authentication, accounts, railway (trip) management, search, seat availab
 
 ### 1.4 Authentication
 
-- Server-side cookie sessions issued by BetterAuth (`C-19`, `ADR-0003`): `httpOnly`, `Secure`, `SameSite=Lax`, 7-day lifetime `[ASSUMPTION]`.
-- The session cookie name is provider-defined; `better-auth.session_token` is a placeholder in `openapi.yaml`. **[UNRESOLVED]** verify before implementation.
+- Server-side cookie sessions issued by Better Auth (`C-19`, `ADR-0003`): `httpOnly`, `Secure`, `SameSite=Lax`, 7-day lifetime.
+- Better Auth issues the `__Secure-railwayx.session_token` cookie. The cookie value is opaque and is never returned in a response body.
 - `POST /auth/login` establishes the session. `POST /auth/logout` destroys it.
 - No `Authorization: Bearer` support, and no API keys. Nothing about the client is trusted, including user IDs, roles, prices, ownership, or seat status (`ARCHITECTURE.md` §5).
 - Unauthenticated requests to protected endpoints → `401 UNAUTHENTICATED`. A deactivated account → `403 ACCOUNT_DISABLED`.
 
 ### 1.5 CSRF
 
-Every state-changing request (`POST`, `PATCH`, `DELETE`) requires a CSRF token, sent as `X-CSRF-Token` (`C-19`, `A25`).
+State-changing requests use Better Auth's origin and Fetch Metadata checks, with `SameSite=Lax` cookies as defense in depth (`C-19`, `A25`).
 
-- Missing or invalid token → `403 CSRF_TOKEN_INVALID`; the request is not processed.
-- Exempt because the caller has no session yet: `POST /auth/login`, `POST /auth/register`, `POST /auth/password/reset-requests`, `POST /auth/password/resets`, `POST /auth/email/verifications` (the emailed token is the credential).
+- An untrusted `Origin`, or a cross-site Fetch Metadata request without a trusted `Origin`, → `403 CSRF_ORIGIN_INVALID`; the request is not processed.
+- No custom CSRF token or `X-CSRF-Token` header is issued or required. Browser clients must use the cookie session and send requests from the configured trusted origin.
+- Better Auth also applies first-login CSRF checks to sign-in. Non-browser clients without `Origin` or Fetch Metadata headers are allowed.
 - Exempt by design: `POST /payments/sslcommerz/ipn` (authenticated by PSP signature, not a cookie), `GET /payments/sslcommerz/return` (read-only redirect; never confirms a payment).
-- Token issuance is a BetterAuth concern; the exact route and cookie are **[UNRESOLVED]** and must be verified against official documentation before implementation.
 
 ### 1.6 Authorization model
 
@@ -278,14 +278,14 @@ All auth responses set or clear the session cookie. `Set-Cookie` is `httpOnly; S
 - **Validation:** both fields required and non-empty. No field-level detail is returned for credential failures.
 - **Response `200`:** `{ data: { user: User, sessionExpiresAt } }` + `Set-Cookie` session.
 - **Errors:** `401 INVALID_CREDENTIALS` (generic; must not reveal whether the email exists), `403 ACCOUNT_DISABLED` (deactivated account, `FR-AC-07`), `400 INVALID_CAPTCHA`, `429 RATE_LIMITED`.
-- **Rules:** session lifetime 7 days `[ASSUMPTION]`. Concurrent-session policy is **[UNRESOLVED]**; multiple sessions are permitted by default.
+- **Rules:** session lifetime is 7 days. Concurrent-session policy is **[UNRESOLVED]**; multiple sessions are permitted by default.
 
 ### 5.3 `POST /auth/logout`
 
-- **Access:** any authenticated role, self only. CSRF required.
+- **Access:** clears the current session when present; a request without a session is accepted as an idempotent no-op.
 - **Request:** no body.
 - **Response:** `204` and an expired session cookie.
-- **Errors:** `401 UNAUTHENTICATED`, `403 CSRF_TOKEN_INVALID`.
+- **Errors:** `403 CSRF_ORIGIN_INVALID` for an untrusted request origin.
 - **Rules:** idempotent — logging out twice still returns `204`.
 
 ### 5.4 `POST /auth/email/verifications`
@@ -325,7 +325,7 @@ All auth responses set or clear the session cookie. `Set-Cookie` is `httpOnly; S
 - **Access:** any authenticated role, self only. CSRF required.
 - **Request:** `{ currentPassword, newPassword }`
 - **Response `200`:** `{ data: { passwordChanged: true } }`; **all sessions are revoked**, including the caller's (`C-20`).
-- **Errors:** `401 INVALID_CREDENTIALS` (current password wrong), `401 UNAUTHENTICATED`, `422 VALIDATION_FAILED`, `403 CSRF_TOKEN_INVALID`, `429 RATE_LIMITED`.
+- **Errors:** `401 INVALID_CREDENTIALS` (current password wrong), `401 UNAUTHENTICATED`, `422 VALIDATION_FAILED`, `403 CSRF_ORIGIN_INVALID`, `429 RATE_LIMITED`.
 - **Rules:** the web app must handle the post-change `401` by redirecting to login.
 
 ### 5.9 `POST /auth/phone/otp-challenges`
@@ -361,7 +361,7 @@ All auth responses set or clear the session cookie. `Set-Cookie` is `httpOnly; S
 - **Request (all optional, at least one required):** `{ name?, phone?, preferredLanguage? }`
 - **Validation:** `name` 1–120 chars; `phone` valid BD number or `null`; `preferredLanguage` ∈ `en`, `bn`. `role`, `email`, `status`, and identifiers are rejected as unknown fields.
 - **Response `200`:** `{ data: User }`
-- **Errors:** `401`, `422 VALIDATION_FAILED`, `403 CSRF_TOKEN_INVALID`, `429 RATE_LIMITED`.
+- **Errors:** `401`, `422 VALIDATION_FAILED`, `403 CSRF_ORIGIN_INVALID`, `429 RATE_LIMITED`.
 - **Rules:** changing `phone` sets `phoneVerified: false` and requires a new OTP (`FR-AC-05`). Changing `preferredLanguage` persists the locale (`FR-AC-10`). Re-submitting the current value is a no-op `200`.
 
 ---
@@ -842,7 +842,7 @@ Only the states in `FR-BK-12` are accepted. Any other transition → `409 INVALI
 | 401 | `INVALID_SIGNATURE` | PSP callback signature invalid | No |
 | 403 | `FORBIDDEN` | Authenticated but role not permitted | No |
 | 403 | `ACCOUNT_DISABLED` | Account deactivated | No |
-| 403 | `CSRF_TOKEN_INVALID` | CSRF token missing or invalid | Refresh token, retry once |
+| 403 | `CSRF_ORIGIN_INVALID` | Request origin is not trusted | Retry from the configured application origin |
 | 404 | `NOT_FOUND` | Missing, unknown, or intentionally hidden resource | No |
 | 404 | `TICKET_NOT_AVAILABLE` | No ticket exists for this booking state | No |
 | 409 | `SEAT_UNAVAILABLE` | At least one selected seat is held or booked | Re-fetch availability |
@@ -952,7 +952,7 @@ The YAML is authoritative for payload shape and constraints; this document is au
 | Item | Value | Status |
 |---|---|---|
 | Hold duration | 10 minutes | approved 2026-12-13 (`A10`, `UD-10`) |
-| Session lifetime | 7 days | assumption (`C-19`) |
+| Session lifetime | 7 days | verified from Better Auth session documentation and explicitly configured |
 | Page size default / max | 20 / 100 | proposal |
 | New trip initial status | `draft` | assumption (`FR-TR-01`) |
 | Search match | exact, case-insensitive origin/destination | assumption (`FR-TR-05`) |
@@ -980,7 +980,6 @@ This contract resolves `SRS-U-03` (envelope, error codes) as a proposal. The fol
 | `SRS-U-25` | Whether Admin may create/amend bookings | §17 | Product |
 | `UD-08` | Editing/unpublishing a trip after bookings exist | §11.4, §11.6 | Product |
 | `SRS-U-19` | Production PSP and merchant eligibility | §9.1 | Product |
-| — | BetterAuth cookie name, CSRF token issuance, adapter mapping, mount point | §1.4, §1.5 | Engineering |
 | — | Station/origin representation and search matching | §7.1 | Product |
 | — | Password delivery for Admin-created staff | §12.2 | Product |
 | — | Role-change policy through `PATCH /admin/users/{userId}` | §12.4 | Product |

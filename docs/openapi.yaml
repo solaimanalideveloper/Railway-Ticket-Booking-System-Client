@@ -11,10 +11,11 @@ info:
     Demo only: no endpoint collects real money or issues a ticket valid for
     travel. Every ticket carries the literal marker `DEMO – NOT VALID FOR TRAVEL`.
 
-    Sessions are server-side httpOnly cookies issued by BetterAuth. Every
-    state-changing request except the documented exemptions also requires the
-    `X-CSRF-Token` header. Errors use the envelope in `docs/API.md` §1.8 and are
-    never localized by the API; the web app localizes by error `code`.
+    Sessions are server-side httpOnly cookies issued by Better Auth. CSRF
+    protection uses trusted-origin and Fetch Metadata checks with SameSite
+    cookies; no custom CSRF header is required. Errors use the envelope in
+    `docs/API.md` §1.8 and are never localized by the API; the web app localizes
+    by error `code`.
 
     Amounts are integer paisa with `currency: BDT`. Calendar dates are
     Asia/Dhaka dates; timestamps are UTC RFC 3339 with a `Z` suffix.
@@ -127,7 +128,7 @@ paths:
       summary: Create a server-side cookie session
       description: |
         Public. On success sets the `httpOnly`, `Secure`, `SameSite=Lax`
-        session cookie with a 7-day lifetime (assumption). Invalid credentials
+        session cookie with a 7-day lifetime. Invalid credentials
         return a generic 401 that never reveals whether the email exists.
         A deactivated account returns 403 ACCOUNT_DISABLED (FR-AC-07).
       security: []
@@ -168,18 +169,17 @@ paths:
       operationId: logout
       summary: Destroy the current session
       description: |
-        Any authenticated role, self only. CSRF required. Idempotent: logging
-        out twice still returns 204.
+        Clears the current session when present. A request without a session is
+        an idempotent no-op. Trusted-origin checks apply to state-changing
+        browser requests.
       security:
         - cookieAuth: []
-          csrfToken: []
+        - {}
       x-demo-scope: v0
       x-requirement: FR-AC-03
       responses:
         '204':
           description: Session destroyed and cookie expired.
-        '401':
-          $ref: '#/components/responses/Error401Unauthenticated'
         '403':
           $ref: '#/components/responses/Error403Csrf'
   /auth/email/verifications:
@@ -235,7 +235,6 @@ paths:
         request; resend limits are unresolved.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AC-02
       responses:
@@ -342,7 +341,6 @@ paths:
         request returns 401 (C-20).
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: C-20
       requestBody:
@@ -388,7 +386,6 @@ paths:
         A SMS provider failure returns 502 and never a false success.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AC-09
       requestBody:
@@ -439,7 +436,6 @@ paths:
         reused OTP returns 400 INVALID_OTP and the number stays unverified.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AC-09
       requestBody:
@@ -506,7 +502,6 @@ paths:
         and identifiers are not writable.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AC-05
       requestBody:
@@ -649,7 +644,6 @@ paths:
         returns 409 SOLD_OUT.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v0
       x-requirement: FR-BK-04
       requestBody:
@@ -832,7 +826,6 @@ paths:
         An existing unexpired session is reused with 200 (assumption).
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v0
       x-requirement: FR-PY-01
       parameters:
@@ -1059,7 +1052,6 @@ paths:
         (assumption; FR-TR-01 leaves it unresolved).
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-TR-01
       requestBody:
@@ -1122,7 +1114,6 @@ paths:
         409 INVALID_STATE (assumption).
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-TR-03
       parameters:
@@ -1167,7 +1158,6 @@ paths:
         idempotent and returns 200.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-TR-04
       parameters:
@@ -1203,7 +1193,6 @@ paths:
         exist (UD-08 unresolved); otherwise 409.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-TR-04
       parameters:
@@ -1270,7 +1259,6 @@ paths:
         with 202 (idempotent). Admin executes the cancellation.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-ST-05
       parameters:
@@ -1356,7 +1344,6 @@ paths:
         contract requires an initial password (assumption).
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AC-07
       requestBody:
@@ -1424,7 +1411,6 @@ paths:
         removing the last active admin is rejected.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-01
       parameters:
@@ -1547,7 +1533,6 @@ paths:
         owner-assignments endpoint, not here.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-02
       parameters:
@@ -1588,7 +1573,6 @@ paths:
       description: Admin only. CSRF required. Same validation as the staff path.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-02
       parameters:
@@ -1621,7 +1605,6 @@ paths:
       description: Admin only. CSRF required. Same rules as the staff path.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-02
       parameters:
@@ -1662,7 +1645,6 @@ paths:
         call is made. Idempotent: a repeat returns 200 with the same result.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-05
       parameters:
@@ -1700,7 +1682,6 @@ paths:
         request; new owner gains it. Existing bookings are unchanged. Audited.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-ST-07
       parameters:
@@ -1886,7 +1867,6 @@ paths:
         refunds is unresolved.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-07
       requestBody:
@@ -1931,7 +1911,6 @@ paths:
         the original payment method. Audited. No PSP refund call is made.
       security:
         - cookieAuth: []
-          csrfToken: []
       x-demo-scope: v1
       x-requirement: FR-AD-07
       parameters:
@@ -2079,21 +2058,10 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
-      name: better-auth.session_token
+      name: __Secure-railwayx.session_token
       description: |
         Server-side BetterAuth session cookie, `httpOnly`, `Secure`,
-        `SameSite=Lax`, 7-day lifetime (assumption). The exact cookie name is
-        provider-defined and must be verified against official BetterAuth
-        documentation before implementation.
-    csrfToken:
-      type: apiKey
-      in: header
-      name: X-CSRF-Token
-      description: |
-        CSRF token required on every state-changing request except login,
-        registration, password-reset request/confirm, the PSP callback, and
-        the browser return redirect. Token issuance is a BetterAuth concern
-        and its route is unresolved.
+        `SameSite=Lax`, `Path=/`, 7-day lifetime.
 
   parameters:
     PageParam:
@@ -2242,7 +2210,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Error403Csrf:
-      description: CSRF token missing or invalid (CSRF_TOKEN_INVALID). Request not processed.
+      description: Request origin is not trusted (CSRF_ORIGIN_INVALID). Request not processed.
       headers:
         X-Correlation-ID:
           $ref: '#/components/headers/CorrelationId'

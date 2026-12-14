@@ -61,7 +61,7 @@ Source order on conflict: `PROJECT.md` > `SRS.md` > `DOMAIN.md` > `DATABASE.md` 
 2. **Deny by default.** Every endpoint is protected unless the contract explicitly marks it public. Every role capability is denied unless the permission matrix allows it.
 3. **Least privilege.** The API uses a database user that can read/write application collections and create the reviewed indexes; it does not use a cluster-admin account. Admin actions are separated from Staff actions.
 4. **Fail closed.** Missing configuration, an invalid PSP signature, an unavailable dependency, or an unrecognized state must not produce a false success, a free ticket, or an unverified “paid” state.
-5. **Defense in depth.** `httpOnly` cookies, `SameSite=Lax`, CSRF tokens, CORS, validation, authorization, audit, and monitoring are independent layers. None is sufficient alone.
+5. **Defense in depth.** `httpOnly` cookies, `SameSite=Lax`, trusted-origin and Fetch Metadata checks, CORS, validation, authorization, audit, and monitoring are independent layers. None is sufficient alone.
 6. **Do not trust the client.** Never accept user IDs, roles, prices, totals, currency, ownership, booking status, seat status, payment status, or redirect success from the client (`API.md` §1.4, §1.6).
 7. **Minimize sensitive data.** No card, wallet, PAN, CVV, PIN, or OTP is stored or logged. Logs never contain credentials, session values, tokens, OTPs, full phone numbers, or payment payloads (`NFR-07`, `NFR-09`).
 8. **Demo safety.** Sandbox-only. A sandbox guard must reject live credentials and live mode. Every ticket surface carries the exact demo marker (`C-02`, `C-03`, `C-04`).
@@ -123,7 +123,7 @@ flowchart LR
 
 Trust boundaries:
 
-- **Browser → web/API:** untrusted input, cookies, CSRF tokens, and headers. Every request is authenticated and authorized server-side.
+- **Browser → web/API:** untrusted input, cookies, origins, Fetch Metadata, and headers. Every request is authenticated and authorized server-side.
 - **Web → API:** the web app is not trusted with roles, ownership, prices, or state. It sends validated intent only.
 - **PSP → API:** the IPN is unauthenticated at the transport identity layer and is trusted only after signature verification. The browser return URL never confirms payment.
 - **API → MongoDB:** the API is the only writer. Mongoose is the only access layer (`C-15`). The database user is least-privilege.
@@ -170,10 +170,10 @@ Trust boundaries:
 | Email verification | Time-limited, single-use token; Demo v0 passenger is preloaded and verified | `FR-AC-02`, `C-22` |
 | Phone OTP | Time-limited, single-use, rate-limited; wrong/expired/reused → `400 INVALID_OTP`; phone masked in logs | `FR-AC-09`, `NFR-18` |
 | Session revocation | Password reset/change revokes every session document for the user; user deletion removes sessions/accounts | `C-20`, `DATABASE.md` §2.1 |
-| CSRF | Every state-changing request requires `X-CSRF-Token`, except the documented exemptions and the PSP IPN | `C-19`, `API.md` §1.5 |
+| CSRF | Better Auth validates trusted origins and Fetch Metadata; session cookies use `SameSite=Lax`; no custom token header | `C-19`, `API.md` §1.5 |
 | Secrets | Environment only; no secret in the client bundle, repository, logs, or error body | `AGENTS.md` §9 |
 
-**Verification still required:** BetterAuth cookie name, CSRF token issuance route, session rotation on login/privilege change, and the auth-handler mount point (Express vs. another boundary) are `[UNRESOLVED]`. Verify them against official documentation before implementation (`ARCHITECTURE.md` §5). Do not hard-code a cookie name or invent a CSRF route.
+**Resolved for the Server API:** Better Auth uses the `__Secure-railwayx.session_token` cookie, origin/Fetch Metadata CSRF checks, and the Express 5 handler. Session rotation on login/privilege change remains to be verified.
 
 **Admin MFA:** not in Demo scope and not required by the current sources. Production should decide whether Admin accounts require a second factor; do not add it as an ad-hoc feature.
 
@@ -186,7 +186,7 @@ Trust boundaries:
 | AUTH-03 | Account enumeration through registration | Contract returns `409 EMAIL_ALREADY_REGISTERED`; rate-limit and monitor; product may revisit generic responses | `AUTH-S-02`; residual risk recorded |
 | AUTH-04 | Session fixation | Session token must rotate on successful login; verify BetterAuth behavior | `AUTH-S-10`; capture pre/post-login cookies |
 | AUTH-05 | Session theft via XSS or network | `httpOnly`, `Secure`, `SameSite=Lax`, HTTPS, CSP, no token in client storage | `AUTH-S-09`; cookie-flag and header tests |
-| AUTH-06 | CSRF on booking, profile, admin, or payment-session calls | CSRF token on all state-changing requests; `SameSite=Lax` is defense in depth, not the only control | `CSRF-01`; missing/invalid/replayed token tests |
+| AUTH-06 | CSRF on booking, profile, admin, or payment-session calls | Trusted-origin validation, Fetch Metadata checks, and `SameSite=Lax` cookies | `CSRF-01`; untrusted-origin and cross-site request tests |
 | AUTH-07 | Weak or fast password hash | Argon2id/scrypt/bcrypt only; reject plain/fast hashes; inspect stored hash format | `AUTH-S-03`; schema/hash inspection |
 | AUTH-08 | Password-reset token guessing or reuse | High-entropy token, single use, TTL, rate limit, generic `202` request response | `AUTH-S-04`; expired/reused/invalid tests |
 | AUTH-09 | OTP brute force, replay, or resend abuse | Single-use OTP, TTL, attempt cap, resend window, `429` with `Retry-After` | `AUTH-S-05`; mocked SMS provider; Demo v1 |
@@ -205,7 +205,7 @@ Trust boundaries:
 - Assert a deactivated account cannot use an existing session.
 - Assert an expired session returns `401`, not a cached page.
 - Assert auth, payment, and ticket responses use `Cache-Control: no-store` `[ASSUMPTION: proposed header policy]`.
-- Assert CSRF tokens are bound to the session and rejected when missing, malformed, or replayed.
+- Assert untrusted origins and cross-site Fetch Metadata are rejected before mutations.
 - Assert the PSP IPN is exempt from CSRF and cookies and is authenticated only by signature.
 
 ### 3.4 Authorization model
@@ -305,7 +305,7 @@ The SRS §2.2 matrix is the source. The suite must cover **every capability × r
 | `TH-05` | Booking body includes `totalPaisa`, `currency`, or `status` | `422`; server computes total |
 | `TH-06` | Query filter uses `{ "$ne": null }` or `$where` | Rejected or treated as a literal; no operator execution |
 | `TH-07` | Passenger name contains `<script>` | Stored safely and rendered as text; no execution |
-| `TH-08` | State-changing request has no CSRF token | `403 CSRF_TOKEN_INVALID`; no state change |
+| `TH-08` | State-changing request has an untrusted Origin or cross-site Fetch Metadata | `403 CSRF_ORIGIN_INVALID`; no state change |
 | `TH-09` | Login response for unknown email vs. wrong password | Both generic `401`; no account-existence signal |
 | `TH-10` | Password reset token reused or expired | `400 INVALID_TOKEN`; no password change |
 | `TH-11` | OTP reused or wrong | `400 INVALID_OTP`; number remains unverified |
@@ -391,7 +391,7 @@ Additional rules:
 
 - Use an **explicit allowlist** of web origins per environment. No `*` when credentials are allowed. No reflected `Origin`.
 - Allow only the methods the API uses: `GET`, `POST`, `PATCH`, `DELETE`, `OPTIONS`.
-- Allow only required headers: `Content-Type`, `X-CSRF-Token`, `X-Correlation-ID`.
+- Allow only required headers: `Content-Type`, `X-Correlation-ID`.
 - Set `Access-Control-Allow-Credentials: true` only for allowlisted origins.
 - Set `Vary: Origin` so caches do not serve one origin’s response to another.
 - Reject unknown origins by omitting the CORS headers. Do not rely on CORS as authorization; the API still authenticates and authorizes.
@@ -772,7 +772,7 @@ Sandbox E2E: use the PSP sandbox only for a limited smoke test when the enabled 
 | `AUTH-S-08` | Open-redirect attempts on login/payment return |
 | `AUTH-S-09` | Cookie flags, HTTPS/HSTS, no token in body or client storage |
 | `AUTH-S-10` | Session rotation on login; server-side logout invalidation |
-| `CSRF-01` | Missing/invalid/replayed token on every state-changing route |
+| `CSRF-01` | Untrusted Origin or cross-site Fetch Metadata is rejected before mutation |
 | `INP-01` | Unknown body/query fields and mass assignment |
 | `INP-02` | NoSQL operator injection |
 | `INP-03` | Regex/ReDoS payloads in search |
@@ -989,7 +989,7 @@ Monitoring backend, retention, and on-call ownership are `[UNRESOLVED]`.
 | `R-04` | Passenger IDOR on booking/ticket/payment | 4 | 4 | **High** | Session-scoped queries; centralized ownership policy; `404` | `AUTHZ-S-03`, `AUTHZ-S-05` | Low after matrix |
 | `R-05` | Staff cross-trip access | 4 | 4 | **High** | `ownerStaffId` enforcement; `404`; audit denial | `AUTHZ-S-06`; two-Staff tests | Low after tests |
 | `R-06` | Privilege escalation to Admin | 3 | 5 | **High** | Server-owned role; admin guards; no client roles; audit | `AUTHZ-S-01`, `AUTHZ-S-02`, `AUTHZ-S-09` | Low after matrix |
-| `R-07` | Session hijack or CSRF books/cancels | 3 | 5 | **High** | Cookie flags, HTTPS, CSRF, `SameSite`, rotation, CSP | `AUTH-S-06`, `AUTH-S-07`, `AUTH-S-09`, `AUTH-S-10`, `CSRF-01` | Medium until BetterAuth behavior verified |
+| `R-07` | Session hijack or CSRF books/cancels | 3 | 5 | **High** | Cookie flags, HTTPS, trusted-origin/Fetch Metadata checks, `SameSite`, rotation, CSP | `AUTH-S-06`, `AUTH-S-07`, `AUTH-S-09`, `AUTH-S-10`, `CSRF-01` | Medium pending session-rotation verification |
 | `R-08` | Credential stuffing / brute force | 4 | 3 | **High** | Rate limits, generic errors, CAPTCHA, monitoring | `AUTH-S-01`; Demo v1 | Medium in Demo v0 (no limits) |
 | `R-09` | Reset/OTP token brute force or replay | 3 | 4 | **High** | Single-use tokens, TTL, attempt caps, rate limits, masking | `AUTH-S-04`, `AUTH-S-05` | Medium until TTL/limits approved |
 | `R-10` | PII exposure in logs or analytics | 3 | 4 | **High** | Redaction, structured logs, no full phone/PII, analytics allowlist | `LOG-01`, log review | Medium until retention policy |

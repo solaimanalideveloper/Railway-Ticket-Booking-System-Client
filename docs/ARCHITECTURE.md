@@ -111,7 +111,7 @@ MongoDB access is through Mongoose only. Seat allocation uses a unique index plu
 
 ## 5. Authentication and authorization
 
-- Use BetterAuth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions; seven-day lifetime is an assumption in the source docs.
+- Use Better Auth with server-side `httpOnly`, `Secure`, `SameSite=Lax` cookie sessions and a seven-day lifetime; see [ADR-0003](./adr/0003-authentication-sessions.md).
 - Require CSRF protection on every state-changing request. Web and API share a parent domain or use a proxy.
 - Authenticate and authorize in the API before domain logic. The browser never supplies trusted user IDs, roles, prices, ownership, or seat status.
 - Roles remain `passenger`, `staff`, and `admin`; deny by default. Staff access is restricted to owned trips and related resources.

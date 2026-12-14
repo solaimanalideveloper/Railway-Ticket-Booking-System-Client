@@ -1410,7 +1410,7 @@ Empty states never show invented demo rows, lorem ipsum, or "coming soon" in pla
 | `401 INVALID_SIGNATURE` | Never shown to a passenger | PSP-only failure | No UI |
 | `403 FORBIDDEN` | Page | "You do not have access to this page." | Go to your own dashboard |
 | `403 ACCOUNT_DISABLED` | Page | "This account is disabled." | Support route `[UNRESOLVED]` |
-| `403 CSRF_TOKEN_INVALID` | Inline | "Your session security token expired." | Refresh token once, retry once |
+| `403 CSRF_ORIGIN_INVALID` | Inline | "This request could not be verified. Reload the page and try again." | Retry from the application |
 | `404 NOT_FOUND` | Shared 404 | "We could not find that page." | Home / back |
 | `404 TICKET_NOT_AVAILABLE` | Ticket-specific | "A ticket appears after payment is confirmed." | Back to booking |
 | `409 SEAT_UNAVAILABLE` | Inline | "One or more seats are no longer available." | Refresh seat map, choose again |
@@ -1728,7 +1728,7 @@ Privacy (P-18) must cover data collected, purpose, retention `[UNRESOLVED]`, acc
 ### 16.1 Session and CSRF
 
 - Auth uses the BetterAuth server-side cookie session; the web app never reads the cookie value in JavaScript and never stores a session token in `localStorage`.
-- State-changing requests send `X-CSRF-Token`. The token-issuance route is provider-defined and `[UNRESOLVED]`; the UI must not invent a token endpoint.
+- State-changing requests use the session cookie and originate from the configured trusted application origin. Do not send or invent a custom CSRF-token header or endpoint.
 - A `401` clears local user state and redirects to sign-in with a safe return path. It must not loop.
 - Sign-out is available from the account menu on every shell. It calls the logout endpoint and clears client caches of personal data.
 - Session expiry during checkout preserves only non-sensitive seat/trip state; passenger names are not kept after a failed session.
@@ -1746,7 +1746,7 @@ Privacy (P-18) must cover data collected, purpose, retention `[UNRESOLVED]`, acc
 
 - The UI displays safe messages and the correlation ID. It never displays stack traces, database errors, provider payloads, tokens, or full phone numbers.
 - Copying an error for support copies only the code and correlation ID, not the payload.
-- Client-side logging must not include passwords, OTPs, session cookies, CSRF tokens, full phone numbers, or payment data.
+- Client-side logging must not include passwords, OTPs, session cookies, full phone numbers, or payment data.
 - `401 INVALID_SIGNATURE` is a PSP-only condition and has no passenger UI.
 - Hidden admin/staff routes are not security. The API enforces roles; the UI also renders 403/404 correctly.
 
@@ -1934,7 +1934,7 @@ No client state may override a server status. A disabled button is a UX hint, no
 ### 18.5 API boundary
 
 - One typed API client in the web app, generated from or checked against `docs/openapi.yaml`. It maps the envelope and error shape once; pages do not parse raw responses.
-- Every state-changing call attaches the CSRF header and uses the cookie session. Credentials are included for same-origin/proxied calls.
+- Every state-changing call uses the cookie session and credentials; browser origin and Fetch Metadata headers are handled by the browser.
 - 401 handling is centralized; 403/404 are handled per route because their copy differs.
 - Query parameters are built from allowed keys only. No unknown-field or unknown-param leakage from UI state.
 - Mutations invalidate the relevant server data and re-fetch authoritative state; no optimistic status changes for booking, payment, publication, cancellation, or refund.
@@ -2057,8 +2057,8 @@ This is a design trace, not a replacement for the SRS traceability section.
 | `UD-41` | Which sandbox payment methods are enabled? | P-05 | No method selector; hosted PSP decides |
 | Station master | How are origin/destination represented? | P-01 search | Free-text exact match; no invented dropdown |
 | Booking reference format | Length/charset? | Everywhere | Display as returned; never parse it |
-| BetterAuth cookie/CSRF | Exact cookie name and token route? | All auth/mutations | Placeholder cookie name; token issuance unresolved |
-| Session lifetime | 7 days assumed | Auth pages | Read expiry from login response; no hard-coded promise |
+| Better Auth cookie/CSRF | Cookie name and CSRF mechanism | All auth/mutations | `__Secure-railwayx.session_token`; trusted-origin/Fetch Metadata; no custom token (`API.md` §1.5, ADR-0003) |
+| Session lifetime | Seven days, explicitly configured | Auth pages | Read expiry from login response |
 | Rate limits / CAPTCHA | Thresholds and provider | Auth/booking/payment | Show `Retry-After`; CAPTCHA slot, provider unresolved |
 | Supported browsers | Exact matrix | All pages | Current major browsers assumed (`SRS-U-14`) |
 | Component library / CSS | Not selected | All pages | Semantic inventory only; no library choice |
