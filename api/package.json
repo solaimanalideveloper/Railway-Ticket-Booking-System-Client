@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/api/server.ts",
+    "build":"tsx -p tsconfig.build.json",
+    "start": "tsx src/api/server.ts",
     "spike:seat-hold": "node spikes/seat-hold/run.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
