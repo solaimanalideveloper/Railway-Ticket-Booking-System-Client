@@ -3,10 +3,11 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
+ "workspaces": [
+  "api",
+  "packages/*",
+  "web"
+],
   "scripts": {
     "dev": "npm run dev --workspace apps/api",
     "dev:web": "npm run dev --workspace @railwayx/web",
