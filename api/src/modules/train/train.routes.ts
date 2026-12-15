@@ -1,7 +1,6 @@
-import express, { Request, Response } from "express";
+import express from "express";
+import trainController from "./train.controller.js";
 
 export const trainRouter = express.Router();
 
-trainRouter.get('/', (req: Request, res: Response) => {
-    res.send({train: "[1,2,3,4,5]"});
-});
+trainRouter.get('/', trainController.getAllTrains);
