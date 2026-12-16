@@ -1,7 +1,8 @@
 import { MongoClient } from "mongodb";
+import "dotenv/config";
 
 const client = new MongoClient(
-  "mongodb+srv://<db_username>:<db_password>@cluster0.mtgx6h3.mongodb.net/",
+  `mongodb+srv://${process.env.MONGODB_USER_NAME}:${process.env.MONGODB_PASSWORD}@cluster0.mtgx6h3.mongodb.net/`,
 );
 
 export async function connectToMongoDB() {
@@ -13,6 +14,10 @@ export async function connectToMongoDB() {
     console.dir(err);
   }
 }
+
+export const db = client.db("realway-travil");
+
+
 
 // Call this only when your application terminates
 export async function disconnectFromMongoDB() {

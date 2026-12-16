@@ -1,3 +1,5 @@
+import { db } from "../../config/db.js";
+
 export interface Train {
   _id: string;
   name: string;
@@ -16,3 +18,5 @@ export interface Train {
   createdAt: string;
   updatedAt: string;
 }
+
+export const trainCollection = db.collection<Train>("trains")
