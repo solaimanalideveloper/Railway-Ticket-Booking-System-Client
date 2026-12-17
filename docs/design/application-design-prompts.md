@@ -179,7 +179,11 @@ Task:
 3. Include date validation, a keyboard-accessible origin/destination swap, and
    a clear loading state that prevents duplicate submission.
 4. Include validation and network-error states with a useful next action.
-5. Keep the screen useful without decorative images or fake trip suggestions.
+5. Use at most one lightweight, locally served, original hero illustration if
+   it supports the search task. Keep motion to a short entrance or
+   user-triggered interaction; do not use loops or parallax, and respect
+   reduced-motion preferences.
+6. Keep the screen useful without fake trip suggestions.
 
 Rules:
 - Do not invent fares, trips, popular destinations, filters, or station data.

@@ -356,14 +356,15 @@ Two rules hold on every step:
 │  └──────────────┴──────────────┴──────────────┴───────────┘  │
 │  Helper: exact city name, future trips only                  │
 │                                                              │
-│  Why RailwayX (3 short value points, no hero image)          │
 │  How it works: Search → Choose seats → Pay in sandbox        │
+│  One lightweight, contained journey illustration             │
 ├──────────────────────────────────────────────────────────────┤
 │ Footer: demo disclaimer · Terms · Privacy · Support          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- The search panel is the first interactive element and the visual focus. No carousel, autoplay, or full-bleed hero.
+- The search panel is the first interactive element and the visual focus. A single, original, locally served lightweight illustration may support the hero; it must not be full-bleed. No carousel or autoplay.
+- Keep motion to a short entrance or user-triggered interaction; do not loop or parallax the hero, and respect reduced-motion preferences.
 - `origin` and `destination` are free-text inputs, because no station-master endpoint exists. They are not dropdowns backed by invented data. Helper copy explains that the entered city must match the trip exactly (case-insensitive match is an assumption, `API.md` §19.1).
 - A swap control exchanges origin and destination. It is keyboard-operable and has an accessible label.
 - `date` uses the browser date picker, constrained to today or later in Asia/Dhaka. Past dates are blocked in the UI **and** rejected by the API.
@@ -1772,7 +1773,7 @@ Privacy (P-18) must cover data collected, purpose, retention `[UNRESOLVED]`, acc
 
 - Server-render the page shell and first meaningful content where possible; hydrate only interactive islands (search form, seat grid, checkout, polling).
 - Do not ship admin/staff bundles to public routes. Route-level code splitting keeps role bundles separate.
-- No autoplay video, no full-bleed hero image, no carousel, no large decorative illustration.
+- No autoplay video, full-bleed hero image, carousel, or large decorative illustration. One contained, locally served lightweight hero illustration is allowed when it supports the search task.
 - If a custom Bangla webfont is used, subset it, preload only the required weights, and provide a system-font fallback that does not break metrics. Font choice is `[UNRESOLVED]`.
 - QR images are generated/loaded only on the ticket page, not prefetched globally.
 - Skeletons match final dimensions to avoid layout shift.
